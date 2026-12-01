@@ -4,9 +4,15 @@ export class HandTracker{
   constructor(game){this.game=game;this.samples=new Map();this.tracking=false;this.busy=false;this.generation=0;this.lastFrame=0;}
   async init(){
     if(!Hands)throw Error('El takip motoru yüklenemedi');
-    this.hands=new Hands({locateFile:file=>new URL((import.meta.env.DEV?'/node_modules/@mediapipe/hands/':'mediapipe-hands/')+file,document.baseURI).href});
+    const base=(import.meta.env.DEV?'/node_modules/@mediapipe/hands/':'mediapipe-hands/');
+    this.hands=new Hands({locateFile:file=>{
+      const url=new URL(base+file,document.baseURI);
+      if(!import.meta.env.DEV&&location.protocol==='https:'&&url.protocol!=='https:')url.protocol='https:';
+      return url.href;
+    }});
     this.hands.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.65,minTrackingConfidence:.65,selfieMode:false});
     this.hands.onResults(r=>this.onResults(r));
+    await this.hands.initialize();
   }
   startTracking(video){this.video=video;this.tracking=true;this.generation++;}
   stopTracking(){this.tracking=false;this.generation++;this.samples.clear();}
