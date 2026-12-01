@@ -14,7 +14,7 @@ export class HandTracker{
     this.hands.onResults(r=>this.onResults(r));
     await this.hands.initialize();
   }
-  startTracking(video){this.video=video;this.tracking=true;this.generation++;}
+  startTracking(video){this.video=video;this.tracking=true;this.generation++;this.lastFrame=0;this.busy=false;}
   stopTracking(){this.tracking=false;this.generation++;this.samples.clear();}
   onResults(results){
     if(!this.tracking)return;
