@@ -30,7 +30,7 @@ export class HandTracker{
     for(const id of this.samples.keys())if(!seen.has(id))this.samples.delete(id);
   }
   update(){
-    const now=performance.now();if(!this.tracking||this.busy||now-this.lastFrame<65||!this.video||this.video.readyState<2)return;
+    const now=performance.now();if(!this.tracking||this.busy||now-this.lastFrame<65||!this.video||!this.video.videoWidth)return;
     this.lastFrame=now;this.busy=true;const generation=this.generation;
     this.hands.send({image:this.video}).catch(()=>{
       if(generation===this.generation){this.stopTracking();this.game.uiManager.showToast('El takibi kullanılamıyor. Dokunmatik kontrol açık.','error');}
