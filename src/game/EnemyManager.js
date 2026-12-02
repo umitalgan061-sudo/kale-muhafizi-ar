@@ -349,12 +349,38 @@ export class EnemyManager{
     this.game.audioManager.playWaveStart();
     this.game.uiManager.showToast('Dalga ' + wave + ' • ' + this.total + ' düşman');
   }
-  beforePhysics(dt){
-    this.spawnTimer-=dt;
-    if(this.spawned<this.total&&this.enemies.length<24&&this.spawnTimer<=0){
-      this.enemies.push(new Enemy(this.game.surfaceTracker.getRandomEdgeSpawnPosition(),this.game,this.game.currentWave,this.spawned));this.spawned++;this.spawnTimer=this.spawnInterval;
+  beforePhysics(dt) {
+    this.spawnTimer -= dt;
+    
+    // Check for boss wave
+    if (this.spawned === this.total && this.enemies.length === 0 && !this.bossSpawned) {
+      const bossType = getBossForWave(this.game.currentWave);
+      if (bossType) {
+        this.spawnBoss(bossType);
+        return;
+      }
     }
-    for(const e of this.enemies)e.beforePhysics(dt);
+    
+    if (this.spawned < this.total && this.enemies.length < 30 && this.spawnTimer <= 0) {
+      const spawnPos = this.game.surfaceTracker.getRandomEdgeSpawnPosition();
+      const typeData = getRandomEnemyType(this.game.currentWave, false);
+      this.enemies.push(new Enemy(this.game, typeData, spawnPos));
+      this.spawned++;
+      this.spawnTimer = this.spawnInterval;
+    }
+    for (const e of this.enemies) e.beforePhysics(dt);
+  }
+  
+  spawnBoss(bossKey) {
+    const bossTypeData = ENEMY_TYPES[bossKey];
+    if (!bossTypeData) return;
+    
+    const spawnPos = this.game.surfaceTracker.getRandomEdgeSpawnPosition();
+    this.enemies.push(new Enemy(this.game, bossTypeData, spawnPos));
+    this.bossSpawned = true;
+    this.total++; // Count boss towards total
+    this.game.uiManager.showToast('⚠️ BOSS: ' + bossTypeData.name + ' geldi!', 5000);
+    this.game.audioManager.playBossSpawn();
   }
   update(dt){
     for(const e of this.enemies)e.update(dt);
