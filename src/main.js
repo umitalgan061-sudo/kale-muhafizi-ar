@@ -156,6 +156,7 @@ export class KaleMuhafiziAR{
   returnToMenu(){
     ++this.generation;this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
     el('camera-prompt').style.display='block';el('camera-status').textContent='';el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
+    this.saveProgress();
   }
   showError(message){el('loading').classList.add('hidden');el('camera-status').textContent=message;el('camera-allow-btn').disabled=true;el('practice-btn').disabled=true;}
   cleanup(){
