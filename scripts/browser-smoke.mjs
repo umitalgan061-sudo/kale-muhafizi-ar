@@ -24,7 +24,12 @@ try{
   await page.waitForFunction(()=>window.game.enemyManager.spawned>=1);
   assert.ok(await page.evaluate(()=>window.game.arManager.stream.getVideoTracks().some(t=>t.readyState==='live')));
   // Fake camera proves lifecycle, not real hand landmark accuracy. Wait until the local model processed a frame.
-  await page.waitForFunction(()=>window.game.handTracker.lastFrame>0&&!window.game.handTracker.busy&&window.game.handTracker.tracking,{},{timeout:30000});
+  try{
+    await page.waitForFunction(()=>window.game.handTracker.completedFrames>0&&window.game.handTracker.tracking,{},{timeout:30000});
+  }catch(error){
+    const state=await page.evaluate(()=>{const g=window.game,h=g.handTracker;return {handAvailable:g.handAvailable,tracking:h.tracking,busy:h.busy,lastError:h.lastError,completedFrames:h.completedFrames,videoWidth:g.arManager.videoElement.videoWidth};});
+    throw new Error('Hand model did not complete a frame: '+JSON.stringify({state,failed,external,errors}),{cause:error});
+  }
   await page.locator('#game-menu-btn').click();
   assert.equal(await page.evaluate(()=>window.game.arManager.stream),null);
   assert.equal(await page.evaluate(()=>window.game.handTracker.tracking),false);
