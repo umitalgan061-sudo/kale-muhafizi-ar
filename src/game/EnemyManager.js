@@ -286,13 +286,38 @@ export class Enemy {
     this.rigid.setLinvel({x:drop?0:v.x,y:drop?0:Math.max(1.05,v.length()*.65),z:drop?0:v.z},true);
     if(!drop)this.game.audioManager.playThrowEnemy();
   }
-  hit(velocity){
-    if(this.isDead||this.state==='held'||this.state==='climbing')return;
-    this.state='thrown';this.thrownTime=0;
-    const v=velocity.clone().clampLength(0,3);
-    this.rigid.setLinvel({x:v.x,y:.85,z:v.z},true);this.takeDamage(25);
+  hit(velocity) {
+    if (this.isDead || this.state === 'held' || this.state === 'climbing' || this.frozen) return;
+    this.state = 'thrown';
+    this.thrownTime = 0;
+    const v = velocity.clone().clampLength(0, 3);
+    this.rigid.setLinvel({ x: v.x, y: .85, z: v.z }, true);
+    this.takeDamage(25);
   }
-  takeDamage(amount){if(this.isDead)return;this.health-=Math.max(0,amount);if(this.health<=0)this.die();}
+  
+  takeDamage(amount) {
+    if (this.isDead) return;
+    
+    // Shield absorbs damage first
+    if (this.shieldActive && this.shieldHealth > 0) {
+      const absorbed = Math.min(this.shieldHealth, amount);
+      this.shieldHealth -= absorbed;
+      amount -= absorbed;
+      if (this.shieldMesh) this.shieldMesh.material.opacity = 0.3 * (this.shieldHealth / this.maxShieldHealth);
+      if (this.shieldHealth <= 0) {
+        this.shieldActive = false;
+        if (this.shieldMesh) { this.mesh.remove(this.shieldMesh); this.shieldMesh = null; }
+      }
+    }
+    
+    // Armor reduces remaining damage
+    if (this.armor > 0 && amount > 0) {
+      amount = amount * (1 - this.armor);
+    }
+    
+    this.health -= Math.max(0, amount);
+    if (this.health <= 0) this.die();
+  }
   die(){
     if(this.isDead)return;this.isDead=true;this.holder=null;
     this.game.enemiesKilled++;this.game.addScore(this.kind==='tank'?100:50);this.game.audioManager.playEnemyDeath();
