@@ -50,7 +50,32 @@ test('finite wave spawns exact count and awards completion bonus once',async()=>
   g.gameEngine.startWave(1);assert.equal(g.enemyManager.isWaveComplete(),false);
   for(let i=0;i<5;i++){g.enemyManager.spawnTimer=0;g.enemyManager.beforePhysics(.01);g.enemyManager.enemies.forEach(e=>e.die());g.enemyManager.update(.01);}
   assert.equal(g.enemyManager.spawned,5);assert.equal(g.enemyManager.isWaveComplete(),true);
-  const score=g.score;g.gameEngine.update(.1);g.gameEngine.update(.1);assert.equal(g.score,score+100);
+  const score=g.score;g.gameEngine.update(.1);g.gameEngine.update(.1);assert.equal(g.score,score+150,'untouched castle earns the perfect bonus once');
   g.gameEngine.update(3);assert.equal(g.currentWave,2);assert.equal(g.enemyManager.spawned,0);
+ }finally{g.enemyManager.reset();g.physicsWorld.cleanup();}
+});
+
+test('damaged wave earns the plain bonus and the boss cannot be grabbed but dies to thrown impacts',async()=>{
+ const g=fixture();await g.physicsWorld.init();
+ try{
+  g.gameEngine.startWave(2);g.castleHealth-=7;
+  for(let i=0;i<8;i++){g.enemyManager.spawnTimer=0;g.enemyManager.beforePhysics(.01);g.enemyManager.enemies.forEach(e=>e.die());g.enemyManager.update(.01);}
+  const score=g.score;g.gameEngine.update(.1);assert.equal(g.score,score+200);
+  const boss=new Enemy(new THREE.Vector3(.75,-.15,0),g,5,0,'boss');
+  assert.equal(boss.kind,'boss');assert.equal(boss.radius,.11);assert.equal(boss.health,420);
+  for(let i=0;i<60;i++){boss.beforePhysics(1/60);g.physicsWorld.update(1/60);boss.update(1/60);}
+  assert.equal(boss.state,'walking');assert.equal(boss.grab('hand',new THREE.Vector3()),false,'boss is not grabbable');
+  let rounds=0;
+  while(!boss.isDead&&rounds<20){
+   rounds++;const y=boss.rigid.translation().y;
+   // Hold the boss mid-table so every throw is a fresh, comparable impact.
+   boss.rigid.setTranslation({x:.5,y,z:0},true);boss.rigid.setLinvel({x:0,y:0,z:0},true);
+   const rock=new Enemy(new THREE.Vector3(.1,0,0),g);rock.state='thrown';rock.collider.setSensor(false);rock.rigid.setGravityScale(0,true);
+   rock.rigid.setTranslation({x:.1,y,z:0},true);rock.rigid.setLinvel({x:4,y:0,z:0},true);
+   for(let i=0;i<15;i++)g.physicsWorld.update(1/60);
+   rock.cleanup();
+  }
+  assert.equal(boss.isDead,true,'thrown enemies wear the boss down');assert.ok(rounds>1,'one hit is not enough');
+  const before=g.score;boss.cleanup();assert.ok(before>=400);
  }finally{g.enemyManager.reset();g.physicsWorld.cleanup();}
 });

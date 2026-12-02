@@ -89,6 +89,8 @@ export class AudioManager {
     this.sounds.set('grab_enemy', () => this.playTone(500, 0.05, 'square', 0.2));
     this.sounds.set('throw_enemy', () => this.playTone(400, 0.1, 'triangle', 0.3));
     this.sounds.set('enemy_collision', () => this.playNoise(0.05, 300, 0.3));
+    this.sounds.set('boss_spawn', () => this.playSequence([110, 98, 82], 0.32, 'sawtooth', 0.45));
+    this.sounds.set('combo', () => this.playTone(880, 0.08, 'triangle', 0.22));
     
     this.sounds.set('shield_activate', () => this.playSequence([523, 659, 784], 0.1, 'sine'));
     this.sounds.set('spell_cast', () => this.playTone(800, 0.2, 'sine', 0.25));
@@ -169,6 +171,8 @@ export class AudioManager {
   playEnemyHit() { this.playSFX('enemy_hit'); }
   playEnemyDeath() { this.playSFX('enemy_death'); }
   playCastleHit() { this.playSFX('castle_hit'); }
+  playBossSpawn() { this.playSFX('boss_spawn'); }
+  playCombo() { this.playSFX('combo'); }
   playGrabEnemy() { this.playSFX('grab_enemy'); }
   playThrowEnemy() { this.playSFX('throw_enemy'); }
   playEnemyCollision() { this.playSFX('enemy_collision'); }

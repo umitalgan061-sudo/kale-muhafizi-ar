@@ -15,6 +15,26 @@ try{
   await page.locator('#practice-btn').click();
   await page.waitForFunction(()=>window.game?.gameState==='playing'&&window.game.enemyManager.spawned>=1);
   assert.equal(await page.locator('#hud').isVisible(),true);
+  // New gameplay systems run in a real browser: boss wave, boss bar, combos, VFX buffer, best score.
+  const features=await page.evaluate(()=>{
+    const g=window.game;g.gameEngine.startWave(5);const em=g.enemyManager;
+    for(let i=0;i<em.total;i++){em.spawnTimer=0;em.beforePhysics(.01);}
+    const boss=em.enemies.find(e=>e.kind==='boss');const bossBar=!document.getElementById('boss-bar').hidden;
+    const grabbed=boss?.grab('probe',boss.position)??null;
+    for(const e of em.enemies)e.die();em.update(.01);g.vfx.update(.016);
+    return {boss:Boolean(boss),bossBar,grabbed,combo:g.combo.best,particles:g.vfx.alive,best:document.getElementById('best-display').textContent};
+  });
+  assert.equal(features.boss,true);assert.equal(features.bossBar,true);assert.equal(features.grabbed,false);
+  assert.ok(features.combo>=3,'kills chained into a combo');assert.ok(features.particles>0,'death bursts rendered');
+  await page.evaluate(()=>window.game.damageCastle(999));
+  await page.waitForFunction(()=>window.game.gameState==='gameOver'&&document.getElementById('game-over').classList.contains('visible'));
+  assert.equal(await page.locator('#record').isVisible(),true);
+  assert.ok(Number(await page.evaluate(()=>localStorage.getItem('kale-muhafizi:best')))>0);
+  await page.locator('#menu-btn').click();
+  await page.waitForFunction(()=>window.game.gameState==='permission');
+  await page.locator('#practice-btn').click();
+  await page.waitForFunction(()=>window.game?.gameState==='playing'&&window.game.enemyManager.spawned>=1);
+  assert.notEqual(await page.locator('#best-display').textContent(),'0');
   await page.locator('#game-menu-btn').click();
   await page.waitForFunction(()=>window.game.gameState==='permission');
   await page.locator('#camera-allow-btn').click();
@@ -34,5 +54,5 @@ try{
   assert.equal(await page.evaluate(()=>window.game.arManager.stream),null);
   assert.equal(await page.evaluate(()=>window.game.handTracker.tracking),false);
   assert.deepEqual(failed,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
-  console.log('AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, practice and cleanup');
+  console.log('AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, practice, boss wave, combos, VFX, best score and cleanup');
 }finally{await browser?.close();await new Promise(resolve=>server.httpServer.close(resolve));}

@@ -39,7 +39,16 @@ export class UIManager {
       menuBtn: document.getElementById('menu-btn'),
       pauseOverlay: document.getElementById('pause-overlay'),
       spellSlots: document.getElementById('spell-slots'),
-      toastContainer: document.getElementById('toast-container')
+      toastContainer: document.getElementById('toast-container'),
+      best: document.getElementById('best-display'),
+      bossBar: document.getElementById('boss-bar'),
+      bossFill: document.getElementById('boss-fill'),
+      combo: document.getElementById('combo'),
+      record: document.getElementById('record'),
+      finalBest: document.getElementById('final-best'),
+      finalKills: document.getElementById('final-kills'),
+      finalCombo: document.getElementById('final-combo'),
+      finalPerfect: document.getElementById('final-perfect')
     };
   }
 
@@ -72,6 +81,31 @@ export class UIManager {
     if (this.elements.score) {
       this.elements.score.textContent = score.toLocaleString();
     }
+  }
+
+  updateBest(best) {
+    if (this.elements.best) this.elements.best.textContent = Number(best || 0).toLocaleString();
+  }
+
+  /** Boss health bar; current<=0 hides it. */
+  updateBossHealth(current, max) {
+    const bar = this.elements.bossBar;
+    if (!bar) return;
+    if (!(current > 0)) { bar.hidden = true; return; }
+    const percent = Math.max(0, Math.min(100, current / max * 100));
+    bar.hidden = false;
+    bar.setAttribute('aria-valuenow', String(Math.round(percent)));
+    if (this.elements.bossFill) this.elements.bossFill.style.width = `${percent}%`;
+  }
+
+  showCombo(chain, points) {
+    const el = this.elements.combo;
+    if (!el) return;
+    el.textContent = `${chain}× KOMBO +${points}`;
+    el.classList.add('visible');
+    this.game.audioManager?.playCombo?.();
+    clearTimeout(this.comboTimer);
+    this.comboTimer = setTimeout(() => el.classList.remove('visible'), 700);
   }
 
   updateWave(wave) {
@@ -142,14 +176,22 @@ export class UIManager {
     }
   }
 
-  showGameOver(score, wave) {
+  showGameOver(score, wave, stats = {}) {
     if (this.elements.finalScore) this.elements.finalScore.textContent = score.toLocaleString();
     if (this.elements.finalWave) this.elements.finalWave.textContent = wave;
+    if (this.elements.record) this.elements.record.hidden = !stats.record;
+    if (this.elements.finalBest) this.elements.finalBest.textContent = Number(stats.best ?? score).toLocaleString();
+    if (this.elements.finalKills) this.elements.finalKills.textContent = String(stats.kills ?? 0);
+    if (this.elements.finalCombo) this.elements.finalCombo.textContent = String(stats.bestCombo ?? 0);
+    if (this.elements.finalPerfect) this.elements.finalPerfect.textContent = String(stats.perfectWaves ?? 0);
+    this.updateBest(stats.best ?? score);
+    this.updateBossHealth(0, 1);
     if (this.elements.gameOver) this.elements.gameOver.classList.add('visible');
   }
 
-  showWaveComplete() {
-    this.showToast(`Dalga ${this.game.currentWave} tamamlandı!`, 'success');
+  showWaveComplete(bonus, perfect) {
+    const extra = bonus ? ` +${bonus}` : '';
+    this.showToast(perfect ? `✨ Kusursuz dalga ${this.game.currentWave}!${extra} • kale onarıldı` : `Dalga ${this.game.currentWave} tamamlandı!${extra} • kale onarıldı`, 'success');
   }
 
   showShieldEffect() {
@@ -229,6 +271,7 @@ export class UIManager {
   }
 
   cleanup() {
+    clearTimeout(this.comboTimer);
     // Clear toasts
     this.toasts.forEach(t => t.remove());
     this.toasts = [];

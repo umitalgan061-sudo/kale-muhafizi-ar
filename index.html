@@ -89,6 +89,22 @@
     #toast-container {position:fixed;top:18%;left:50%;transform:translateX(-50%);width:min(90vw,420px);text-align:center;pointer-events:none;}
     .toast {opacity:0;background:#172637ef;border:1px solid #698ba5;padding:9px;margin:5px;border-radius:8px;transition:opacity .2s;}
     .toast.visible {opacity:1;}
+    .toast-warning {border-color:#d9a54a;background:#3a2a12ef;}
+    .toast-success {border-color:#4ade80;}
+    .hud-best {font-size:clamp(.55rem,2.2vw,.7rem);color:#a0a0b8;margin-top:2px;font-variant-numeric:tabular-nums;}
+    #boss-bar {position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 74px);left:50%;transform:translateX(-50%);width:min(80vw,320px);z-index:16;pointer-events:none;text-align:center;font-size:.72rem;letter-spacing:.08em;color:#f2c14e;text-transform:uppercase;}
+    #boss-bar[hidden] {display:none;}
+    #boss-bar .track {height:10px;margin-top:3px;background:rgba(15,15,30,.85);border:1px solid #6b4c8a;border-radius:6px;overflow:hidden;}
+    #boss-fill {height:100%;width:100%;background:linear-gradient(90deg,#8b5cf6,#f2c14e);transition:width .2s;}
+    #combo {position:fixed;top:56%;white-space:nowrap;left:50%;transform:translate(-50%,-50%) scale(.8);z-index:18;pointer-events:none;font-weight:800;font-size:clamp(1.4rem,7vw,2.4rem);color:#ffd166;text-shadow:0 2px 12px rgba(0,0,0,.7);opacity:0;transition:opacity .15s,transform .15s;}
+    #combo.visible {opacity:1;transform:translate(-50%,-50%) scale(1);}
+    #game-over .run-stats {display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin:-8px 0 18px;color:#a0a0b8;font-size:.9rem;text-align:left;}
+    #game-over .run-stats b {color:#fff;font-variant-numeric:tabular-nums;float:right;}
+    #record {color:#ffd166;font-weight:800;margin:-8px 0 14px;}
+    #record[hidden] {display:none;}
+    #controls-help.compact {max-height:2.4em;overflow:hidden;opacity:.55;transition:opacity .3s,max-height .3s;}
+    #controls-help.compact:hover,#controls-help.compact:focus-within {max-height:none;opacity:1;}
+    @media (prefers-reduced-motion: reduce) { #combo,.toast,#boss-fill {transition:none;} }
     body.practice { background:radial-gradient(ellipse at center,#43523e 0%,#243025 60%,#121c16 100%);}
     [hidden]{display:none!important;}
     #controls-help { max-width:200px;font-size:.72rem;pointer-events:none;}
@@ -144,6 +160,7 @@
         <div class="hud-panel">
           <div class="hud-title">Skor</div>
           <div class="hud-value" id="score-display">0</div>
+          <div class="hud-best">Rekor <span id="best-display">0</span></div>
         </div>
         <div class="hud-panel">
           <div class="hud-title">Düşman</div>
@@ -161,6 +178,9 @@
         <div class="wave-label">Dalga Başlıyor</div>
       </div>
 
+      <div id="boss-bar" hidden role="progressbar" aria-label="Dev sağlığı" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">👑 Dev<div class="track"><div id="boss-fill"></div></div></div>
+      <div id="combo" aria-hidden="true"></div>
+
       <!-- Castle Health Bar -->
       <div id="castle-health" style="display: none;" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" aria-label="Kale Sağlığı">
         <div id="castle-health-fill"></div>
@@ -173,7 +193,8 @@
         <kbd>✊</kbd> Başparmak ve işaret parmağını birleştirip yakala<br>
         <kbd>👆</kbd> Açık el ile hızlı savur<br>
         <kbd>🤲</kbd> İki el ile kalkan oluşturun<br>
-        <kbd>📱</kbd> Telefonu sabit tut; dokunup sürükle ve bırak
+        <kbd>📱</kbd> Telefonu sabit tut; dokunup sürükle ve bırak<br>
+        <kbd>👑</kbd> Dev tutulamaz: üstüne düşman fırlat
       </div>
 
       <!-- Game Over -->
@@ -181,6 +202,11 @@
         <h2 id="game-over-title">🏰 Kale Düştü</h2>
         <div class="final-score">Final Skoru: <span id="final-score">0</span></div>
         <div class="final-score">Ulaşılan Dalga: <span id="final-wave">1</span></div>
+        <div id="record" hidden>🏆 Yeni rekor!</div>
+        <div class="run-stats">
+          <span>Rekor <b id="final-best">0</b></span><span>Yenilen <b id="final-kills">0</b></span>
+          <span>En iyi kombo <b id="final-combo">0</b></span><span>Kusursuz dalga <b id="final-perfect">0</b></span>
+        </div>
         <button id="restart-btn">Yeniden Oyna</button>
         <button id="menu-btn">Ana Menü</button>
       </div>

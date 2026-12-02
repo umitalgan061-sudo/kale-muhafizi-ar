@@ -9,9 +9,11 @@ import {PhysicsWorld} from './physics/PhysicsWorld.js';
 import {InputManager} from './input/InputManager.js';
 import {UIManager} from './ui/UIManager.js';
 import {AudioManager} from './audio/AudioManager.js';
+import {VFXManager} from './utils/VFXManager.js';
+import {ComboTracker,loadBest,saveBest} from './engine/rules.js';
 const el=id=>document.getElementById(id);
 export class KaleMuhafiziAR{
-  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;}
+  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;this.combo=new ComboTracker();this.best=loadBest();}
   async init(){
     try{
       this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
@@ -25,6 +27,7 @@ export class KaleMuhafiziAR{
       this.surfaceTracker=new SurfaceTracker(this);await this.surfaceTracker.init();
       this.physicsWorld=new PhysicsWorld(this);await this.physicsWorld.init();
       this.castle=new Castle(this);await this.castle.init();this.castle.mesh.visible=false;
+      this.vfx=new VFXManager(this);this.vfx.init();
       this.audioManager=new AudioManager(this);await this.audioManager.init();
       this.uiManager=new UIManager(this);await this.uiManager.init();
       this.enemyManager=new EnemyManager(this);await this.enemyManager.init();
@@ -97,13 +100,13 @@ export class KaleMuhafiziAR{
   }
   startGame(){
     if(!this.surfaceTracker.isCalibrated)return;
-    this.inputManager.reset();this.enemyManager.reset();this.physicsWorld.reset();this.gameEngine.reset();this.castle.reset();
-    this.score=0;this.enemiesKilled=0;this.castleHealth=100;this.handPower=100;this.castle.mesh.visible=true;
+    this.inputManager.reset();this.enemyManager.reset();this.physicsWorld.reset();this.castle.reset();this.vfx.reset();this.combo.reset();
+    this.score=0;this.enemiesKilled=0;this.castleHealth=100;this.handPower=100;this.gameEngine.reset();this.castle.mesh.visible=true;
     this.gameState='playing';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
     el('hud').style.display='flex';el('castle-health').style.display='block';el('game-tools').hidden=false;el('recalibrate-btn').hidden=this.mode!=='camera';
-    el('controls-help').style.display='block';el('control-mode').textContent=this.mode==='camera'?'Kamera AR • telefonu sabit tut':'Kamerasız deneme';
+    el('controls-help').style.display='block';el('controls-help').classList.remove('compact');clearTimeout(this.helpTimer);this.helpTimer=setTimeout(()=>el('controls-help').classList.add('compact'),8000);el('control-mode').textContent=this.mode==='camera'?'Kamera AR • telefonu sabit tut':'Kamerasız deneme';
     if(this.handAvailable&&this.mode==='camera')this.handTracker.startTracking(this.arManager.videoElement);
-    this.uiManager.updateScore(0);this.uiManager.updateCastleHealth(100,100);this.uiManager.updateHandPower(100,100);this.gameEngine.startWave(1);this.lastFrame=performance.now();
+    this.uiManager.updateScore(0);this.uiManager.updateBest(this.best);this.uiManager.updateCastleHealth(100,100);this.uiManager.updateHandPower(100,100);this.gameEngine.startWave(1);this.lastFrame=performance.now();
   }
   animate(t){
     if(this.gameState==='disposed')return;
@@ -117,6 +120,7 @@ export class KaleMuhafiziAR{
         this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:7));this.uiManager.updateHandPower(this.handPower,100);
       }
     }
+    this.vfx?.update(dt);
     this.renderer.render(this.scene,this.camera);
   }
   onResize(){
@@ -125,22 +129,32 @@ export class KaleMuhafiziAR{
     else if(this.gameState==='calibrating')this.beginCalibration();
     else if(this.surfaceTracker.isCalibrated)this.surfaceTracker.applyProjection();
   }
-  addScore(n){this.score+=n;this.uiManager.updateScore(this.score);}
+  addScore(n){if(n>0&&this.enemiesKilled===1)el('controls-help')?.classList.add('compact');this.score+=n;this.uiManager.updateScore(this.score);}
   damageCastle(n){
     if(this.gameState!=='playing')return;
     this.castleHealth=Math.max(0,this.castleHealth-n*(this.shield?.2:1));
     this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,100);
-    if(this.castleHealth<=0){this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();this.uiManager.showGameOver(this.score,this.currentWave);}
+    if(this.castleHealth<=0){
+      this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();
+      const result=saveBest(this.score);this.best=result.best;
+      this.uiManager.showGameOver(this.score,this.currentWave,{best:result.best,record:result.record,kills:this.enemiesKilled,bestCombo:this.combo.best,perfectWaves:this.gameEngine.perfectWaves});
+    }
+  }
+  repairCastle(health){
+    if(this.gameState!=='playing')return;
+    const gained=Math.round(health-this.castleHealth);if(gained<=0)return;
+    this.castleHealth=health;this.castle.health=health;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(health,100);
+    this.vfx?.burst({x:0,y:.35,z:0},0x7ee08a,24,.7);
   }
   useHandPower(n){this.handPower=Math.max(0,this.handPower-n);return this.handPower>0;}
   returnToMenu(){
-    ++this.generation;this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
+    ++this.generation;clearTimeout(this.helpTimer);this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.vfx.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
     el('camera-prompt').style.display='block';el('camera-status').textContent='';el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
   }
   showError(message){el('loading').classList.add('hidden');el('camera-status').textContent=message;el('camera-allow-btn').disabled=true;el('practice-btn').disabled=true;}
   cleanup(){
     if(this.gameState==='disposed')return;
-    this.gameState='disposed';++this.generation;cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.renderer?.dispose();
+    this.gameState='disposed';++this.generation;clearTimeout(this.helpTimer);cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.vfx?.cleanup();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.renderer?.dispose();
   }
 }
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{window.game=new KaleMuhafiziAR();void window.game.init();},{once:true});
