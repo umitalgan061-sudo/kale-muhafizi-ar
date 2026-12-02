@@ -355,7 +355,7 @@ export class Enemy {
   }
 }
 export class EnemyManager{
-  constructor(game){this.game=game;this.enemies=[];this.spawned=0;this.total=0;this.spawnTimer=0;}
+  constructor(game){this.game=game;this.enemies=[];this.spawned=0;this.total=0;this.spawnTimer=0;this.bossSpawned=false;this.spawnInterval=1.2;}
   async init(){}
   startWave(wave){
     this.reset();
