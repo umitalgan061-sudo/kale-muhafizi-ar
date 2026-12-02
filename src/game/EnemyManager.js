@@ -393,6 +393,44 @@ export class EnemyManager{
     return found;
   }
   swipe(position,velocity){let hits=0;for(const e of this.enemies){if(Math.hypot(e.position.x-position.x,e.position.z-position.z)<.19&&!e.isDead&&e.state!=='held'&&e.state!=='climbing'){e.hit(velocity);hits++;}}return hits;}
-  isWaveComplete(){return this.total>0&&this.spawned===this.total&&this.enemies.length===0;}
-  reset(){for(const e of this.enemies)e.cleanup();this.enemies=[];this.total=0;this.spawned=0;this.spawnTimer=0;}
+  isWaveComplete() { return this.total > 0 && this.spawned >= this.total && this.enemies.length === 0; }
+  
+  freezeAll(duration) {
+    for (const e of this.enemies) {
+      e.frozen = true;
+      e.frozenTime = duration;
+      if (e.rigid) e.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
+  }
+  
+  meteorStrike() {
+    for (const e of [...this.enemies]) {
+      e.takeDamage(200);
+      if (this.game.vfxManager) {
+        this.game.vfxManager.createParticleSystem(e.position, 0xff4400, 30, 2.0);
+      }
+    }
+  }
+  
+  explodeAt(position, radius, damage) {
+    for (const e of [...this.enemies]) {
+      const dist = Math.hypot(e.position.x - position.x, e.position.z - position.z);
+      if (dist < radius && !e.isDead) {
+        e.takeDamage(damage);
+      }
+    }
+    if (this.game.vfxManager) {
+      this.game.vfxManager.createParticleSystem(position, 0xff6600, 40, 1.5);
+    }
+    this.game.audioManager.playExplosion();
+  }
+  
+  reset() {
+    for (const e of this.enemies) e.cleanup();
+    this.enemies = [];
+    this.total = 0;
+    this.spawned = 0;
+    this.spawnTimer = 0;
+    this.bossSpawned = false;
+  }
 }
