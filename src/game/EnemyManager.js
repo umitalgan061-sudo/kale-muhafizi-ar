@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENEMY_TYPES, getRandomEnemyType, getBossForWave } from './EnemyTypes.js';
 const center=new THREE.Vector3();
 const horizontal=(v)=>new THREE.Vector3(v.x,0,v.z);
 export class Enemy {
