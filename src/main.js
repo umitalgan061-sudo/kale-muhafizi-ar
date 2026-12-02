@@ -140,14 +140,19 @@ export class KaleMuhafiziAR{
     else if(this.gameState==='calibrating')this.beginCalibration();
     else if(this.surfaceTracker.isCalibrated)this.surfaceTracker.applyProjection();
   }
-  addScore(n){this.score+=n;this.uiManager.updateScore(this.score);}
+  addScore(n){
+    const mult=this.scoreMultiplier*(this.goldRushEnd>performance.now()?3:1);
+    const finalScore=Math.floor(n*mult);
+    this.score+=finalScore;this.totalScore+=finalScore;this.uiManager.updateScore(this.score);
+  }
   damageCastle(n){
     if(this.gameState!=='playing')return;
-    this.castleHealth=Math.max(0,this.castleHealth-n*(this.shield?.2:1));
-    this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,100);
-    if(this.castleHealth<=0){this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();this.uiManager.showGameOver(this.score,this.currentWave);}
+    const dmg=n*(this.shield?.2:1);
+    this.castleHealth=Math.max(0,this.castleHealth-dmg);
+    this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,this.maxCastleHealth);
+    if(this.castleHealth<=0){this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();this.uiManager.showGameOver(this.score,this.currentWave);this.saveProgress();}
   }
-  useHandPower(n){this.handPower=Math.max(0,this.handPower-n);return this.handPower>0;}
+  useHandPower(n){const cost=n*(1-this.powerCostReduction);this.handPower=Math.max(0,this.handPower-cost);return this.handPower>0;}
   returnToMenu(){
     ++this.generation;this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
     el('camera-prompt').style.display='block';el('camera-status').textContent='';el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
