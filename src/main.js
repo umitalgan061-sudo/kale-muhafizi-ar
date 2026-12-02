@@ -161,7 +161,29 @@ export class KaleMuhafiziAR{
   showError(message){el('loading').classList.add('hidden');el('camera-status').textContent=message;el('camera-allow-btn').disabled=true;el('practice-btn').disabled=true;}
   cleanup(){
     if(this.gameState==='disposed')return;
-    this.gameState='disposed';++this.generation;cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.renderer?.dispose();
+    this.gameState='disposed';++this.generation;cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.gameInitializer?.cleanup();this.renderer?.dispose();this.saveProgress();
+  }
+  saveProgress(){
+    const state={currency:this.currency,totalScore:this.totalScore,bestWave:Math.max(this.bestWave,this.currentWave),totalKills:this.totalKills+this.enemiesKilled,upgrades:this.upgradeManager?.saveState()};
+    try{localStorage.setItem('kale-muhafizi-progress',JSON.stringify(state));}catch(e){}
+  }
+  loadProgress(){
+    try{
+      const saved=localStorage.getItem('kale-muhafizi-progress');
+      if(saved){
+        const state=JSON.parse(saved);
+        this.currency=state.currency||0;this.totalScore=state.totalScore||0;this.bestWave=state.bestWave||0;this.totalKills=state.totalKills||0;
+        if(this.upgradeManager&&state.upgrades)this.upgradeManager.loadState(state.upgrades);
+        this.uiManager.updateCurrency(this.currency);
+      }
+    }catch(e){}
+  }
+  addCurrency(amount){this.currency+=amount;this.uiManager.updateCurrency(this.currency);this.saveProgress();}
+  onEnemyKilled(enemy){this.enemiesKilled++;this.totalKills++;this.addCurrency(enemy.scoreValue||10);this.uiManager.updateKills(this.enemiesKilled);}
+  onWaveComplete(){
+    this.bestWave=Math.max(this.bestWave,this.currentWave);
+    if(this.meteorOnWaveComplete){this.enemyManager.meteorStrike();}
+    this.saveProgress();
   }
 }
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{window.game=new KaleMuhafiziAR();void window.game.init();},{once:true});
