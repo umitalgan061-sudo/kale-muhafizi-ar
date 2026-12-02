@@ -1,7 +1,7 @@
 import * as HandsPackage from '@mediapipe/hands';
 const Hands=HandsPackage.Hands??HandsPackage.default?.Hands;
 export class HandTracker{
-  constructor(game){this.game=game;this.samples=new Map();this.tracking=false;this.busy=false;this.generation=0;this.lastFrame=0;}
+  constructor(game){this.game=game;this.samples=new Map();this.tracking=false;this.busy=false;this.generation=0;this.lastFrame=0;this.completedFrames=0;this.lastError=null;this.inFlightGeneration=null;}
   async init(){
     if(!Hands)throw Error('El takip motoru yüklenemedi');
     const base=(import.meta.env.DEV?'/node_modules/@mediapipe/hands/':'mediapipe-hands/');
@@ -14,10 +14,10 @@ export class HandTracker{
     this.hands.onResults(r=>this.onResults(r));
     await this.hands.initialize();
   }
-  startTracking(video){this.video=video;this.tracking=true;this.generation++;this.lastFrame=0;this.busy=false;}
+  startTracking(video){this.video=video;this.tracking=true;this.generation++;this.lastFrame=0;this.completedFrames=0;this.lastError=null;this.samples.clear();}
   stopTracking(){this.tracking=false;this.generation++;this.samples.clear();}
   onResults(results){
-    if(!this.tracking)return;
+    if(!this.tracking||this.inFlightGeneration!==this.generation)return;
     const now=performance.now(),seen=new Set();
     (results.multiHandLandmarks??[]).forEach((p,i)=>{
       const id=results.multiHandedness?.[i]?.label??String(i);seen.add(id);
@@ -37,10 +37,12 @@ export class HandTracker{
   }
   update(){
     const now=performance.now();if(!this.tracking||this.busy||now-this.lastFrame<65||!this.video||!this.video.videoWidth)return;
-    this.lastFrame=now;this.busy=true;const generation=this.generation;
-    this.hands.send({image:this.video}).catch(()=>{
-      if(generation===this.generation){this.stopTracking();this.game.uiManager.showToast('El takibi kullanılamıyor. Dokunmatik kontrol açık.','error');}
-    }).finally(()=>{this.busy=false;});
+    this.lastFrame=now;this.busy=true;const generation=this.generation;this.inFlightGeneration=generation;
+    Promise.resolve().then(()=>this.hands.send({image:this.video})).then(()=>{
+      if(generation===this.generation&&this.tracking)this.completedFrames++;
+    }).catch(error=>{
+      if(generation===this.generation){this.lastError=String(error?.name??'Error');this.stopTracking();this.game.uiManager.showToast('El takibi kullanılamıyor. Dokunmatik kontrol açık.','error');}
+    }).finally(()=>{this.inFlightGeneration=null;this.busy=false;});
   }
   getSamples(){const now=performance.now();return [...this.samples.values()].filter(s=>now-s.at<250);}
   cleanup(){this.stopTracking();this.hands?.close?.();}
