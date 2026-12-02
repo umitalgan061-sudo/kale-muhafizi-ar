@@ -318,9 +318,20 @@ export class Enemy {
     this.health -= Math.max(0, amount);
     if (this.health <= 0) this.die();
   }
-  die(){
-    if(this.isDead)return;this.isDead=true;this.holder=null;
-    this.game.enemiesKilled++;this.game.addScore(this.kind==='tank'?100:50);this.game.audioManager.playEnemyDeath();
+  die() {
+    if (this.isDead) return;
+    this.isDead = true;
+    this.holder = null;
+    this.game.enemiesKilled++;
+    this.game.addScore(this.scoreValue);
+    this.game.onEnemyKilled(this);
+    this.game.audioManager.playEnemyDeath();
+    
+    // Create death VFX
+    if (this.game.vfxManager) {
+      this.game.vfxManager.createParticleSystem(this.position, this.glowColor, this.isBoss ? 40 : 16, 1.5);
+    }
+    
     // Actual removal is deferred to manager update, outside Rapier event callbacks.
   }
   cleanup(){
