@@ -1,0 +1,2 @@
+// probe
+export class VFXManager {}
