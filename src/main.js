@@ -33,6 +33,13 @@ export class KaleMuhafiziAR{
       this.gameEngine=new GameEngine(this);await this.gameEngine.init();
       this.handTracker=new HandTracker(this);try{await this.handTracker.init();this.handAvailable=true;}catch(error){this.handAvailable=false;this.handTracker.lastError=String(error?.message??error).slice(0,300);console.warn('Hand tracker initialization failed',this.handTracker.lastError);}
       this.inputManager=new InputManager(this);await this.inputManager.init();
+
+      // Initialize new game systems
+      this.upgradeManager=new CastleUpgradeManager(this);
+      this.gameInitializer=new GameInitializer(this);
+      this.gameInitializer.initialize();
+
+      this.loadProgress();
       this.setupEvents();this.gameState='permission';if(!this.handAvailable)el('camera-status').textContent='El takibi başlatılamadı. Dokunmatik kontrol kullanılabilir.';el('loading').classList.add('hidden');
       this.lastFrame=performance.now();this.raf=requestAnimationFrame(t=>this.animate(t));
     }catch(error){this.showError('Oyun başlatılamadı: '+String(error?.message??error));}
