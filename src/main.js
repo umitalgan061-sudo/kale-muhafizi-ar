@@ -127,8 +127,9 @@ export class KaleMuhafiziAR{
     if(this.gameState==='playing'){
       this.handTracker.update();this.inputManager.update(dt);this.enemyManager.beforePhysics(dt);
       if(this.gameState==='playing'){
-        this.physicsWorld.update(dt);this.enemyManager.update(dt);this.castle.update(dt);this.gameEngine.update(dt);
-        this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:7));this.uiManager.updateHandPower(this.handPower,100);
+        this.physicsWorld.update(dt);this.enemyManager.update(dt);this.castle.update(dt);this.gameEngine.update(dt);this.gameInitializer.update(dt);
+        const regenRate=7*(1-this.powerCostReduction);
+        this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:regenRate));this.uiManager.updateHandPower(this.handPower,100);
       }
     }
     this.renderer.render(this.scene,this.camera);
