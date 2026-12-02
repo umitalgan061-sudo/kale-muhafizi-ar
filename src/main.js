@@ -9,9 +9,11 @@ import {PhysicsWorld} from './physics/PhysicsWorld.js';
 import {InputManager} from './input/InputManager.js';
 import {UIManager} from './ui/UIManager.js';
 import {AudioManager} from './audio/AudioManager.js';
+import {GameInitializer} from './game/GameInitializer.js';
+import {CastleUpgradeManager} from './game/CastleUpgrades.js';
 const el=id=>document.getElementById(id);
 export class KaleMuhafiziAR{
-  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;}
+  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;this.currency=0;this.handPowerMultiplier=1.0;this.handDamageMultiplier=1.0;this.critChance=0;this.critMultiplier=1;this.shockwaveRadius=1.5;this.shockwaveDamage=20;this.meteorOnWaveComplete=false;this.scoreMultiplier=1.0;this.powerCostReduction=0;this.powerUpDropChanceMultiplier=1.0;this.enemySpeedMultiplier=1.0;this.activeBuffs={};this.powerSurgeEnd=0;this.goldRushEnd=0;this.totalScore=0;this.bestWave=0;this.totalKills=0;}
   async init(){
     try{
       this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
