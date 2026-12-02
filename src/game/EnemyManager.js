@@ -101,29 +101,133 @@ export class Enemy {
     
     group.userData = { type: 'enemy', ref: this }; return group;
   }
-  beforePhysics(dt){
-    if(this.isDead)return;this.attackCooldown=Math.max(0,this.attackCooldown-dt);
-    if(this.state==='climbing'){
-      this.climb=Math.min(1,this.climb+dt/.75);
-      const p=this.spawn.clone().lerp(horizontal(this.spawn).multiplyScalar(.91),this.climb);
-      this.rigid.setTranslation({x:p.x,y:p.y+.07,z:p.z},true);this.rigid.setLinvel({x:0,y:0,z:0},true);
-      if(this.climb===1){this.state='walking';this.collider.setSensor(false);this.rigid.setGravityScale(1,true);}
+  beforePhysics(dt) {
+    if (this.isDead) return;
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    
+    if (this.frozen) {
+      this.frozenTime -= dt;
+      if (this.frozenTime <= 0) this.frozen = false;
+      this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
       return;
     }
-    if(this.state==='held')return;
-    const p=this.rigid.translation(),dist=Math.hypot(p.x,p.z);
-    if(this.state==='thrown'){
-      this.thrownTime+=dt;
-      if(this.thrownTime>1.1&&p.y<.15&&Math.hypot(p.x,p.z)<.65){this.state='walking';}
+    
+    if (this.state === 'climbing') {
+      this.climb = Math.min(1, this.climb + dt / .75);
+      const p = this.spawn.clone().lerp(horizontal(this.spawn).multiplyScalar(.91), this.climb);
+      this.rigid.setTranslation({ x: p.x, y: p.y + .07, z: p.z }, true);
+      this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      if (this.climb === 1) { this.state = 'walking'; this.collider.setSensor(false); this.rigid.setGravityScale(1, true); }
       return;
     }
-    const v=this.rigid.linvel();
-    if(dist<.27){
-      this.state='attacking';this.rigid.setLinvel({x:0,y:v.y,z:0},true);
-      if(this.attackCooldown===0){this.attackCooldown=1.4;this.game.damageCastle(this.damage);this.game.audioManager.playCastleHit();}
-    }else{
-      this.state='walking';const speed=this.speed*Math.min(1.5,1+(this.game.currentWave-1)*.045);
-      this.rigid.setLinvel({x:-p.x/dist*speed,y:v.y,z:-p.z/dist*speed},true);
+    if (this.state === 'held') return;
+    const p = this.rigid.translation();
+    const dist = Math.hypot(p.x, p.z);
+    
+    if (this.state === 'thrown') {
+      this.thrownTime += dt;
+      if (this.thrownTime > 1.1 && p.y < .15 && Math.hypot(p.x, p.z) < .65) { this.state = 'walking'; }
+      return;
+    }
+    
+    // Boss behaviors
+    if (this.isBoss) {
+      this.handleBossBehavior(dt, p, dist);
+      return;
+    }
+    
+    const v = this.rigid.linvel();
+    if (dist < .27) {
+      this.state = 'attacking';
+      this.rigid.setLinvel({ x: 0, y: v.y, z: 0 }, true);
+      if (this.attackCooldown === 0) { this.attackCooldown = 1.4; this.game.damageCastle(this.damage); this.game.audioManager.playCastleHit(); }
+    } else {
+      this.state = 'walking';
+      let speed = this.speed * Math.min(1.5, 1 + (this.game.currentWave - 1) * .045);
+      
+      // Runner dash
+      if (this.behavior === 'dash' && this.dashCooldown > 0) {
+        const now = performance.now() / 1000;
+        if (now - this.lastDash > this.dashCooldown && Math.random() < 0.02) {
+          this.dashing = true;
+          this.lastDash = now;
+          speed *= this.dashMultiplier;
+        }
+      }
+      
+      // Bomber explode
+      if (this.behavior === 'explode' && dist < 0.5 && !this.exploding) {
+        this.exploding = true;
+        this.explodeTimer = this.explodeDelay;
+      }
+      if (this.exploding) {
+        this.explodeTimer -= dt;
+        if (this.explodeTimer <= 0) {
+          this.explode();
+          return;
+        }
+      }
+      
+      // Shield regen
+      if (this.shieldActive && this.shieldHealth < this.maxShieldHealth) {
+        this.shieldHealth = Math.min(this.maxShieldHealth, this.shieldHealth + this.shieldRegen * dt);
+        if (this.shieldMesh) this.shieldMesh.material.opacity = 0.3 * (this.shieldHealth / this.maxShieldHealth);
+      }
+      
+      // Necromancer summon
+      if (this.behavior === 'summon') {
+        const now = performance.now() / 1000;
+        if (now - this.lastSummon > this.summonInterval && this.minions.length < this.maxMinions) {
+          this.summonMinions();
+          this.lastSummon = now;
+        }
+      }
+      
+      this.rigid.setLinvel({ x: -p.x / dist * speed, y: v.y, z: -p.z / dist * speed }, true);
+    }
+  }
+  
+  handleBossBehavior(dt, p, dist) {
+    // Simplified boss AI - charge or attack based on phase
+    const hpRatio = this.health / this.maxHealth;
+    
+    // Check phase transitions
+    while (this.phaseIndex < this.phases.length && hpRatio <= this.phases[this.phaseIndex].hpThreshold) {
+      this.phaseIndex++;
+    }
+    
+    if (dist < 0.4) {
+      this.state = 'attacking';
+      this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      if (this.attackCooldown === 0) { this.attackCooldown = 2.0; this.game.damageCastle(this.damage * 1.5); this.game.audioManager.playCastleHit(); }
+    } else {
+      this.state = 'walking';
+      const speed = this.speed * 1.2;
+      this.rigid.setLinvel({ x: -p.x / dist * speed, y: 0, z: -p.z / dist * speed }, true);
+    }
+    
+    // Boss-specific: flight
+    if (this.flying && this.rigid) {
+      this.rigid.setTranslation({ x: p.x, y: Math.max(p.y, this.flightHeight * 0.1), z: p.z }, true);
+    }
+  }
+  
+  explode() {
+    this.game.enemyManager.explodeAt(this.position, this.explodeRadius, this.damage * 2);
+    this.die();
+  }
+  
+  summonMinions() {
+    const count = Math.min(this.summonCount, this.maxMinions - this.minions.length);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const offset = new THREE.Vector3(Math.cos(angle) * 0.5, 0, Math.sin(angle) * 0.5);
+      const spawnPos = this.position.clone().add(offset);
+      // Use grunt type for minions
+      const minionType = { key: 'grunt', ...ENEMY_TYPES.grunt };
+      const minion = new Enemy(this.game, minionType, spawnPos);
+      this.minions.push(minion);
+      this.game.enemyManager.enemies.push(minion);
     }
   }
   update(dt){
