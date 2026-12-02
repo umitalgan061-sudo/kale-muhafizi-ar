@@ -342,7 +342,13 @@ export class Enemy {
 export class EnemyManager{
   constructor(game){this.game=game;this.enemies=[];this.spawned=0;this.total=0;this.spawnTimer=0;}
   async init(){}
-  startWave(wave){this.reset();this.total=Math.min(70,5+(wave-1)*3);this.spawnInterval=Math.max(.42,1.45-(wave-1)*.09);this.game.audioManager.playWaveStart();this.game.uiManager.showToast('Dalga '+wave+' • '+this.total+' düşman');}
+  startWave(wave){
+    this.reset();
+    this.total = Math.min(80, 8 + (wave - 1) * 4);
+    this.spawnInterval = Math.max(0.35, 1.4 - (wave - 1) * 0.08);
+    this.game.audioManager.playWaveStart();
+    this.game.uiManager.showToast('Dalga ' + wave + ' • ' + this.total + ' düşman');
+  }
   beforePhysics(dt){
     this.spawnTimer-=dt;
     if(this.spawned<this.total&&this.enemies.length<24&&this.spawnTimer<=0){
