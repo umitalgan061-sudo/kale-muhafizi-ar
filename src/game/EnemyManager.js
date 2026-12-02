@@ -3,7 +3,22 @@ import { ENEMY_TYPES, getRandomEnemyType, getBossForWave } from './EnemyTypes.js
 const center=new THREE.Vector3();
 const horizontal=(v)=>new THREE.Vector3(v.x,0,v.z);
 export class Enemy {
-  constructor(game, typeData, spawnPosition) {
+  constructor(arg1, arg2, arg3) {
+    // Backward compatible constructor: supports (position, game) and (game, typeData, spawnPosition)
+    let game, typeData, spawnPosition;
+    
+    if (arg1 instanceof THREE.Vector3) {
+      // Old signature: (position, game)
+      spawnPosition = arg1;
+      game = arg2;
+      typeData = { key: 'grunt', ...ENEMY_TYPES.grunt };
+    } else {
+      // New signature: (game, typeData, spawnPosition)
+      game = arg1;
+      typeData = arg2;
+      spawnPosition = arg3;
+    }
+    
     this.game = game;
     this.typeData = typeData;
     this.type = typeData.key;
