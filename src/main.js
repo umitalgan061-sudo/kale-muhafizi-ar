@@ -109,7 +109,10 @@ export class KaleMuhafiziAR{
   startGame(){
     if(!this.surfaceTracker.isCalibrated)return;
     this.inputManager.reset();this.enemyManager.reset();this.physicsWorld.reset();this.gameEngine.reset();this.castle.reset();
-    this.score=0;this.enemiesKilled=0;this.castleHealth=100;this.handPower=100;this.castle.mesh.visible=true;
+    this.gameInitializer.cleanup();
+    this.gameInitializer=new GameInitializer(this);
+    this.gameInitializer.initialize();
+    this.score=0;this.enemiesKilled=0;this.castleHealth=this.maxCastleHealth;this.handPower=100;this.castle.mesh.visible=true;
     this.gameState='playing';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
     el('hud').style.display='flex';el('castle-health').style.display='block';el('game-tools').hidden=false;el('recalibrate-btn').hidden=this.mode!=='camera';
     el('controls-help').style.display='block';el('control-mode').textContent=this.mode==='camera'?'Kamera AR • telefonu sabit tut':'Kamerasız deneme';
