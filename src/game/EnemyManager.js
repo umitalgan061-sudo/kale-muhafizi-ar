@@ -11,7 +11,7 @@ export class Enemy {
       // Old signature: (position, game)
       spawnPosition = arg1;
       game = arg2;
-      typeData = { key: 'grunt', ...ENEMY_TYPES.grunt };
+      typeData = { key: 'grunt', health: 65, speed: 0.23, damage: 7, size: 1, color: 0x9c2e36, glowColor: 0xff6600, score: 50, behavior: 'charge' };
     } else {
       // New signature: (game, typeData, spawnPosition)
       game = arg1;
