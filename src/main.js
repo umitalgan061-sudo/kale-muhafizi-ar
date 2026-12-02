@@ -9,9 +9,11 @@ import {PhysicsWorld} from './physics/PhysicsWorld.js';
 import {InputManager} from './input/InputManager.js';
 import {UIManager} from './ui/UIManager.js';
 import {AudioManager} from './audio/AudioManager.js';
+import {GameInitializer} from './game/GameInitializer.js';
+import {CastleUpgradeManager} from './game/CastleUpgrades.js';
 const el=id=>document.getElementById(id);
 export class KaleMuhafiziAR{
-  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;}
+  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;this.currency=0;this.handPowerMultiplier=1.0;this.handDamageMultiplier=1.0;this.critChance=0;this.critMultiplier=1;this.shockwaveRadius=1.5;this.shockwaveDamage=20;this.meteorOnWaveComplete=false;this.scoreMultiplier=1.0;this.powerCostReduction=0;this.powerUpDropChanceMultiplier=1.0;this.enemySpeedMultiplier=1.0;this.activeBuffs={};this.powerSurgeEnd=0;this.goldRushEnd=0;this.totalScore=0;this.bestWave=0;this.totalKills=0;}
   async init(){
     try{
       this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
@@ -31,6 +33,13 @@ export class KaleMuhafiziAR{
       this.gameEngine=new GameEngine(this);await this.gameEngine.init();
       this.handTracker=new HandTracker(this);try{await this.handTracker.init();this.handAvailable=true;}catch(error){this.handAvailable=false;this.handTracker.lastError=String(error?.message??error).slice(0,300);console.warn('Hand tracker initialization failed',this.handTracker.lastError);}
       this.inputManager=new InputManager(this);await this.inputManager.init();
+
+      // Initialize new game systems
+      this.upgradeManager=new CastleUpgradeManager(this);
+      this.gameInitializer=new GameInitializer(this);
+      this.gameInitializer.initialize();
+
+      this.loadProgress();
       this.setupEvents();this.gameState='permission';if(!this.handAvailable)el('camera-status').textContent='El takibi başlatılamadı. Dokunmatik kontrol kullanılabilir.';el('loading').classList.add('hidden');
       this.lastFrame=performance.now();this.raf=requestAnimationFrame(t=>this.animate(t));
     }catch(error){this.showError('Oyun başlatılamadı: '+String(error?.message??error));}
@@ -45,6 +54,8 @@ export class KaleMuhafiziAR{
     bind('calibration-reset',()=>this.beginCalibration());
     bind('calibration-back',()=>this.returnToMenu());
     bind('game-menu-btn',()=>this.returnToMenu());
+    bind('upgrade-btn',()=>this.uiManager.showUpgradeMenu());
+    bind('stats-btn',()=>this.uiManager.showStats());
     window.addEventListener('pointerdown',e=>{
       if(this.gameState!=='calibrating'||e.target.closest('button,#calibration-panel'))return;
       this.selectCorner(e.clientX/innerWidth,e.clientY/innerHeight);
@@ -98,7 +109,10 @@ export class KaleMuhafiziAR{
   startGame(){
     if(!this.surfaceTracker.isCalibrated)return;
     this.inputManager.reset();this.enemyManager.reset();this.physicsWorld.reset();this.gameEngine.reset();this.castle.reset();
-    this.score=0;this.enemiesKilled=0;this.castleHealth=100;this.handPower=100;this.castle.mesh.visible=true;
+    this.gameInitializer.cleanup();
+    this.gameInitializer=new GameInitializer(this);
+    this.gameInitializer.initialize();
+    this.score=0;this.enemiesKilled=0;this.castleHealth=this.maxCastleHealth;this.handPower=100;this.castle.mesh.visible=true;
     this.gameState='playing';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
     el('hud').style.display='flex';el('castle-health').style.display='block';el('game-tools').hidden=false;el('recalibrate-btn').hidden=this.mode!=='camera';
     el('controls-help').style.display='block';el('control-mode').textContent=this.mode==='camera'?'Kamera AR • telefonu sabit tut':'Kamerasız deneme';
@@ -113,8 +127,9 @@ export class KaleMuhafiziAR{
     if(this.gameState==='playing'){
       this.handTracker.update();this.inputManager.update(dt);this.enemyManager.beforePhysics(dt);
       if(this.gameState==='playing'){
-        this.physicsWorld.update(dt);this.enemyManager.update(dt);this.castle.update(dt);this.gameEngine.update(dt);
-        this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:7));this.uiManager.updateHandPower(this.handPower,100);
+        this.physicsWorld.update(dt);this.enemyManager.update(dt);this.castle.update(dt);this.gameEngine.update(dt);this.gameInitializer.update(dt);
+        const regenRate=7*(1-this.powerCostReduction);
+        this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:regenRate));this.uiManager.updateHandPower(this.handPower,100);
       }
     }
     this.renderer.render(this.scene,this.camera);
@@ -125,22 +140,50 @@ export class KaleMuhafiziAR{
     else if(this.gameState==='calibrating')this.beginCalibration();
     else if(this.surfaceTracker.isCalibrated)this.surfaceTracker.applyProjection();
   }
-  addScore(n){this.score+=n;this.uiManager.updateScore(this.score);}
+  addScore(n){
+    const mult=this.scoreMultiplier*(this.goldRushEnd>performance.now()?3:1);
+    const finalScore=Math.floor(n*mult);
+    this.score+=finalScore;this.totalScore+=finalScore;this.uiManager.updateScore(this.score);
+  }
   damageCastle(n){
     if(this.gameState!=='playing')return;
-    this.castleHealth=Math.max(0,this.castleHealth-n*(this.shield?.2:1));
-    this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,100);
-    if(this.castleHealth<=0){this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();this.uiManager.showGameOver(this.score,this.currentWave);}
+    const dmg=n*(this.shield?.2:1);
+    this.castleHealth=Math.max(0,this.castleHealth-dmg);
+    this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,this.maxCastleHealth);
+    if(this.castleHealth<=0){this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();this.uiManager.showGameOver(this.score,this.currentWave);this.saveProgress();}
   }
-  useHandPower(n){this.handPower=Math.max(0,this.handPower-n);return this.handPower>0;}
+  useHandPower(n){const cost=n*(1-this.powerCostReduction);this.handPower=Math.max(0,this.handPower-cost);return this.handPower>0;}
   returnToMenu(){
     ++this.generation;this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
     el('camera-prompt').style.display='block';el('camera-status').textContent='';el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
+    this.saveProgress();
   }
   showError(message){el('loading').classList.add('hidden');el('camera-status').textContent=message;el('camera-allow-btn').disabled=true;el('practice-btn').disabled=true;}
   cleanup(){
     if(this.gameState==='disposed')return;
-    this.gameState='disposed';++this.generation;cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.renderer?.dispose();
+    this.gameState='disposed';++this.generation;cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.gameInitializer?.cleanup();this.renderer?.dispose();this.saveProgress();
+  }
+  saveProgress(){
+    const state={currency:this.currency,totalScore:this.totalScore,bestWave:Math.max(this.bestWave,this.currentWave),totalKills:this.totalKills+this.enemiesKilled,upgrades:this.upgradeManager?.saveState()};
+    try{localStorage.setItem('kale-muhafizi-progress',JSON.stringify(state));}catch(e){}
+  }
+  loadProgress(){
+    try{
+      const saved=localStorage.getItem('kale-muhafizi-progress');
+      if(saved){
+        const state=JSON.parse(saved);
+        this.currency=state.currency||0;this.totalScore=state.totalScore||0;this.bestWave=state.bestWave||0;this.totalKills=state.totalKills||0;
+        if(this.upgradeManager&&state.upgrades)this.upgradeManager.loadState(state.upgrades);
+        this.uiManager.updateCurrency(this.currency);
+      }
+    }catch(e){}
+  }
+  addCurrency(amount){this.currency+=amount;this.uiManager.updateCurrency(this.currency);this.saveProgress();}
+  onEnemyKilled(enemy){this.enemiesKilled++;this.totalKills++;this.addCurrency(enemy.scoreValue||10);this.uiManager.updateKills(this.enemiesKilled);}
+  onWaveComplete(){
+    this.bestWave=Math.max(this.bestWave,this.currentWave);
+    if(this.meteorOnWaveComplete){this.enemyManager.meteorStrike();}
+    this.saveProgress();
   }
 }
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{window.game=new KaleMuhafiziAR();void window.game.init();},{once:true});
