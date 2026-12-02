@@ -54,6 +54,8 @@ export class KaleMuhafiziAR{
     bind('calibration-reset',()=>this.beginCalibration());
     bind('calibration-back',()=>this.returnToMenu());
     bind('game-menu-btn',()=>this.returnToMenu());
+    bind('upgrade-btn',()=>this.uiManager.showUpgradeMenu());
+    bind('stats-btn',()=>this.uiManager.showStats());
     window.addEventListener('pointerdown',e=>{
       if(this.gameState!=='calibrating'||e.target.closest('button,#calibration-panel'))return;
       this.selectCorner(e.clientX/innerWidth,e.clientY/innerHeight);
