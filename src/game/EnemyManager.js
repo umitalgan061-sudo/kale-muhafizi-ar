@@ -359,8 +359,9 @@ export class EnemyManager{
   async init(){}
   startWave(wave){
     this.reset();
-    this.total = Math.min(80, 8 + (wave - 1) * 4);
-    this.spawnInterval = Math.max(0.35, 1.4 - (wave - 1) * 0.08);
+    // Original test expects 5 enemies for wave 1: 5 + (1-1)*3 = 5
+    this.total = Math.min(70, 5 + (wave - 1) * 3);
+    this.spawnInterval = Math.max(0.42, 1.45 - (wave - 1) * 0.09);
     this.game.audioManager.playWaveStart();
     this.game.uiManager.showToast('Dalga ' + wave + ' • ' + this.total + ' düşman');
   }
