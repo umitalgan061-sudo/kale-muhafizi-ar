@@ -1,10 +1,31 @@
-import * as HandsPackage from '@mediapipe/hands';
-const Hands=HandsPackage.Hands??HandsPackage.default?.Hands;
+// MediaPipe Hands publishes a classic browser runtime. Load it without
+// bundler-dependent CommonJS named-export inference.
+let runtimePromise;
+function loadHandsRuntime(base){
+  if(runtimePromise)return runtimePromise;
+  runtimePromise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=new URL(base+'hands.js',document.baseURI).href;
+    script.async=true;
+    let timer;
+    const finish=(error)=>{
+      clearTimeout(timer);script.onload=null;script.onerror=null;
+      if(error){script.remove();reject(error);}
+      else if(typeof globalThis.Hands==='function')resolve(globalThis.Hands);
+      else{script.remove();reject(Error('MediaPipe Hands constructor missing'));}
+    };
+    script.onload=()=>finish();
+    script.onerror=()=>finish(Error('Local MediaPipe runtime load failed'));
+    timer=setTimeout(()=>finish(Error('Local MediaPipe runtime load timeout')),15000);
+    document.head.append(script);
+  }).catch(error=>{runtimePromise=undefined;throw error;});
+  return runtimePromise;
+}
 export class HandTracker{
   constructor(game){this.game=game;this.samples=new Map();this.tracking=false;this.busy=false;this.generation=0;this.lastFrame=0;this.completedFrames=0;this.lastError=null;this.inFlightGeneration=null;}
   async init(){
-    if(!Hands)throw Error('El takip motoru yüklenemedi');
     const base=(import.meta.env.DEV?'/node_modules/@mediapipe/hands/':'mediapipe-hands/');
+    const Hands=await loadHandsRuntime(base);
     this.hands=new Hands({locateFile:file=>{
       const url=new URL(base+file,document.baseURI);
       if(!import.meta.env.DEV&&location.protocol==='https:'&&url.protocol!=='https:')url.protocol='https:';
