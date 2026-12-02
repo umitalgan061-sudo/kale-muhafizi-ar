@@ -339,7 +339,7 @@ export class Enemy {
     this.holder = null;
     this.game.enemiesKilled++;
     this.game.addScore(this.scoreValue);
-    this.game.onEnemyKilled(this);
+    if (this.game.onEnemyKilled) this.game.onEnemyKilled(this);
     this.game.audioManager.playEnemyDeath();
     
     // Create death VFX
