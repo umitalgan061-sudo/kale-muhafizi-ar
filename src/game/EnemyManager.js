@@ -230,16 +230,46 @@ export class Enemy {
       this.game.enemyManager.enemies.push(minion);
     }
   }
-  update(dt){
-    if(this.isDead||!this.rigid)return;
-    const p=this.rigid.translation();this.position.set(p.x,p.y-.07,p.z);this.mesh.position.copy(this.position);
-    if(p.y<-.45||Math.abs(p.x)>2||Math.abs(p.z)>2){this.die();return;}
-    if(this.state==='walking'||this.state==='attacking'||this.state==='climbing'){
-      this.mesh.rotation.set(0,Math.atan2(-p.x,-p.z),0);this.phase+=dt*(this.state==='attacking'?9:13);
-      this.legs.forEach((l,i)=>l.rotation.x=Math.sin(this.phase+i*Math.PI)*.72);
-      this.arms.forEach((l,i)=>l.rotation.x=Math.sin(this.phase+i*Math.PI+Math.PI)*.65);
-    }else if(this.state==='thrown'){this.mesh.rotation.x+=dt*8;this.mesh.rotation.z+=dt*5;}
-    else this.mesh.rotation.set(0,0,0);
+  update(dt) {
+    if (this.isDead || !this.rigid) return;
+    const p = this.rigid.translation();
+    this.position.set(p.x, p.y - .07, p.z);
+    this.mesh.position.copy(this.position);
+    if (p.y < -.45 || Math.abs(p.x) > 2 || Math.abs(p.z) > 2) { this.die(); return; }
+    
+    if (this.state === 'walking' || this.state === 'attacking' || this.state === 'climbing') {
+      this.mesh.rotation.set(0, Math.atan2(-p.x, -p.z), 0);
+      this.phase += dt * (this.state === 'attacking' ? 9 : 13);
+      this.legs.forEach((l, i) => l.rotation.x = Math.sin(this.phase + i * Math.PI) * .72);
+      this.arms.forEach((l, i) => l.rotation.x = Math.sin(this.phase + i * Math.PI + Math.PI) * .65);
+    } else if (this.state === 'thrown') {
+      this.mesh.rotation.x += dt * 8;
+      this.mesh.rotation.z += dt * 5;
+    } else {
+      this.mesh.rotation.set(0, 0, 0);
+    }
+    
+    // Shield visual
+    if (this.shieldMesh) {
+      this.shieldMesh.rotation.y += dt * 0.5;
+      this.shieldMesh.material.opacity = 0.3 * (this.shieldHealth / this.maxShieldHealth) * (0.5 + 0.5 * Math.sin(performance.now() * 0.005));
+    }
+    
+    // Frozen visual
+    if (this.frozen && !this.frozenEffect) {
+      this.createFrozenEffect();
+    } else if (!this.frozen && this.frozenEffect) {
+      this.game.scene.remove(this.frozenEffect);
+      this.frozenEffect = null;
+    }
+  }
+  
+  createFrozenEffect() {
+    const geo = new THREE.SphereGeometry(this.size * 0.2, 8, 8);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x00ffff, transparent: true, opacity: 0.4, metalness: 0.5, roughness: 0.2 });
+    this.frozenEffect = new THREE.Mesh(geo, mat);
+    this.frozenEffect.position.y = 0.1 * this.size;
+    this.mesh.add(this.frozenEffect);
   }
   grab(id,pos){
     if(this.isDead||this.holder||this.state==='climbing')return false;
