@@ -60,24 +60,46 @@ export class Enemy {
     this.rigid.setGravityScale(0, true);
     this.collider.setSensor(true);
   }
-  createMesh(){
-    const group=new THREE.Group();const color=this.kind==='tank'?0x5a626c:this.kind==='runner'?0xcfa333:0x9c2e36;
-    const material=new THREE.MeshStandardMaterial({color,roughness:.72,metalness:.15});
-    const limb=new THREE.MeshStandardMaterial({color:0x3f3533,roughness:.9});
-    const add=(geo,mat,x,y,z,parent=group)=>{const mesh=new THREE.Mesh(geo,mat);mesh.position.set(x,y,z);mesh.castShadow=true;parent.add(mesh);return mesh;};
-    add(new THREE.CapsuleGeometry(.038,.067,4,8),material,0,.095,0);
-    add(new THREE.SphereGeometry(.035,10,8),material,0,.169,0);
-    const eyes=new THREE.MeshBasicMaterial({color:0xffc16d});
-    add(new THREE.SphereGeometry(.006,6,4),eyes,-.013,.174,.03);add(new THREE.SphereGeometry(.006,6,4),eyes,.013,.174,.03);
-    this.legs=[];this.arms=[];
-    for(const side of [-1,1]){
-      const leg=new THREE.Group();leg.position.set(side*.023,.065,0);group.add(leg);
-      add(new THREE.CapsuleGeometry(.013,.035,3,6),limb,0,-.025,0,leg);this.legs.push(leg);
-      const arm=new THREE.Group();arm.position.set(side*.041,.128,0);group.add(arm);
-      add(new THREE.CapsuleGeometry(.011,.042,3,6),limb,0,-.028,0,arm);this.arms.push(arm);
+  createMesh() {
+    const group = new THREE.Group();
+    const scale = this.size;
+    const color = this.color;
+    const material = new THREE.MeshStandardMaterial({ color, roughness: .72, metalness: .15 });
+    const limb = new THREE.MeshStandardMaterial({ color: 0x3f3533, roughness: .9 });
+    const add = (geo, mat, x, y, z, parent = group) => { const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); return mesh; };
+    
+    const bodyHeight = 0.095 * scale;
+    const headY = 0.169 * scale;
+    
+    add(new THREE.CapsuleGeometry(0.038 * scale, 0.067 * scale, 4, 8), material, 0, bodyHeight, 0);
+    add(new THREE.SphereGeometry(0.035 * scale, 10, 8), material, 0, headY, 0);
+    
+    const eyes = new THREE.MeshBasicMaterial({ color: this.glowColor });
+    const eyeOffset = 0.013 * scale;
+    add(new THREE.SphereGeometry(0.006 * scale, 6, 4), eyes, -eyeOffset, headY + 0.005 * scale, 0.03 * scale);
+    add(new THREE.SphereGeometry(0.006 * scale, 6, 4), eyes, eyeOffset, headY + 0.005 * scale, 0.03 * scale);
+    
+    this.legs = []; this.arms = [];
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Group(); leg.position.set(side * 0.023 * scale, 0.065 * scale, 0); group.add(leg);
+      add(new THREE.CapsuleGeometry(0.013 * scale, 0.035 * scale, 3, 6), limb, 0, -0.025 * scale, 0, leg); this.legs.push(leg);
+      const arm = new THREE.Group(); arm.position.set(side * 0.041 * scale, 0.128 * scale, 0); group.add(arm);
+      add(new THREE.CapsuleGeometry(0.011 * scale, 0.042 * scale, 3, 6), limb, 0, -0.028 * scale, 0, arm); this.arms.push(arm);
     }
-    if(this.kind==='tank')add(new THREE.BoxGeometry(.105,.08,.065),new THREE.MeshStandardMaterial({color:0x77828c,metalness:.55,roughness:.4}),0,.11,0);
-    group.userData={type:'enemy',ref:this};return group;
+    
+    if (this.armor > 0) {
+      add(new THREE.BoxGeometry(0.105 * scale, 0.08 * scale, 0.065 * scale), new THREE.MeshStandardMaterial({ color: 0x77828c, metalness: .55, roughness: .4 }), 0, 0.11 * scale, 0);
+    }
+    
+    if (this.shieldActive) {
+      const shieldGeo = new THREE.SphereGeometry(0.15 * scale, 16, 12);
+      const shieldMat = new THREE.MeshStandardMaterial({ color: 0x4488ff, transparent: true, opacity: 0.3, metalness: 0.5, roughness: 0.2 });
+      this.shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+      this.shieldMesh.position.y = 0.1 * scale;
+      group.add(this.shieldMesh);
+    }
+    
+    group.userData = { type: 'enemy', ref: this }; return group;
   }
   beforePhysics(dt){
     if(this.isDead)return;this.attackCooldown=Math.max(0,this.attackCooldown-dt);
