@@ -3,14 +3,62 @@ import { ENEMY_TYPES, getRandomEnemyType, getBossForWave } from './EnemyTypes.js
 const center=new THREE.Vector3();
 const horizontal=(v)=>new THREE.Vector3(v.x,0,v.z);
 export class Enemy {
-  constructor(position,game,wave=1,index=0){
-    this.game=game;this.position=position.clone();this.spawn=position.clone();this.state='climbing';this.climb=0;
-    this.isDead=false;this.holder=null;this.attackCooldown=0;this.phase=Math.random()*Math.PI*2;
-    this.kind=wave>=3&&index%5===0?'tank':wave>=2&&index%3===0?'runner':'grunt';
-    this.health=this.kind==='tank'?150:65;this.speed=this.kind==='runner'?.36:this.kind==='tank'?.15:.23;
-    this.damage=this.kind==='tank'?14:7;this.thrownTime=0;
-    this.mesh=this.createMesh();this.mesh.position.copy(position);game.scene.add(this.mesh);
-    game.physicsWorld.addBody(this);this.rigid.setGravityScale(0,true);this.collider.setSensor(true);
+  constructor(game, typeData, spawnPosition) {
+    this.game = game;
+    this.typeData = typeData;
+    this.type = typeData.key;
+    this.position = spawnPosition.clone();
+    this.spawn = spawnPosition.clone();
+    this.state = 'climbing';
+    this.climb = 0;
+    this.isDead = false;
+    this.holder = null;
+    this.attackCooldown = 0;
+    this.phase = Math.random() * Math.PI * 2;
+    
+    // Use type data
+    this.health = typeData.health;
+    this.maxHealth = typeData.health;
+    this.speed = typeData.speed * (game.enemySpeedMultiplier || 1);
+    this.damage = typeData.damage;
+    this.size = typeData.size;
+    this.color = typeData.color;
+    this.glowColor = typeData.glowColor;
+    this.scoreValue = typeData.score;
+    this.behavior = typeData.behavior;
+    this.thrownTime = 0;
+    
+    // Special properties
+    this.armor = typeData.armor || 0;
+    this.shieldHealth = typeData.shieldHealth || 0;
+    this.maxShieldHealth = typeData.shieldHealth || 0;
+    this.shieldRegen = typeData.shieldRegen || 0;
+    this.shieldActive = this.shieldHealth > 0;
+    this.dashCooldown = typeData.dashCooldown || 0;
+    this.lastDash = 0;
+    this.dashMultiplier = typeData.dashMultiplier || 1;
+    this.dashing = false;
+    this.explodeRadius = typeData.explodeRadius || 0;
+    this.explodeDelay = typeData.explodeDelay || 0;
+    this.exploding = false;
+    this.explodeTimer = 0;
+    this.summonInterval = typeData.summonInterval || 0;
+    this.lastSummon = 0;
+    this.summonCount = typeData.summonCount || 0;
+    this.maxMinions = typeData.maxMinions || 0;
+    this.minions = [];
+    this.isBoss = typeData.isBoss || false;
+    this.phaseIndex = 0;
+    this.phases = typeData.phases || [];
+    this.flightHeight = typeData.flightHeight || 0;
+    this.flying = this.flightHeight > 0;
+    
+    this.mesh = this.createMesh();
+    this.mesh.position.copy(spawnPosition);
+    game.scene.add(this.mesh);
+    game.physicsWorld.addBody(this);
+    this.rigid.setGravityScale(0, true);
+    this.collider.setSensor(true);
   }
   createMesh(){
     const group=new THREE.Group();const color=this.kind==='tank'?0x5a626c:this.kind==='runner'?0xcfa333:0x9c2e36;
