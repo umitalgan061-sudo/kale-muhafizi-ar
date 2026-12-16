@@ -1,4 +1,3 @@
-import { KaleMuhafiziAR } from '../main.js';
 
 export class AudioManager {
   constructor(gameInstance) {
