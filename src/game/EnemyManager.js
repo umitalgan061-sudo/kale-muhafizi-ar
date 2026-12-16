@@ -330,12 +330,8 @@ export class EnemyManager {
     let found = null,
       best = radius;
     for (const e of this.enemies) {
-      if (e.isDead || e.holder || e.state === 'climbing') continue; // A tap on the upper body projects farther back than its feet.
-      const k = this.game.surfaceTracker.bodyOffset?.(e) ?? 0;
-      const d = Math.hypot(
-        e.position.x - position.x,
-        position.z - Math.max(e.position.z - k, Math.min(e.position.z, position.z)),
-      );
+      if (e.isDead || e.holder || e.state === 'climbing') continue;
+      const d = this.game.surfaceTracker.hitDistance(e, position);
       if (d < best) {
         best = d;
         found = e;
@@ -347,7 +343,7 @@ export class EnemyManager {
     let hits = 0;
     for (const e of this.enemies) {
       if (
-        Math.hypot(e.position.x - position.x, e.position.z - position.z) < 0.19 &&
+        this.game.surfaceTracker.hitDistance(e, position) < 0.19 &&
         !e.isDead &&
         e.state !== 'held' &&
         e.state !== 'climbing'

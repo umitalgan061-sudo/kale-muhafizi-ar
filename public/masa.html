@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kale Muhafızı AR · Masa haritası</title>
+    <style>
+      body {
+        margin: 0;
+        background: #09182a;
+        color: #fff4de;
+        font:
+          16px system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      main {
+        max-width: 930px;
+        margin: auto;
+        padding: 24px;
+      }
+      h1 {
+        font:
+          700 32px Georgia,
+          serif;
+        color: #ffcf79;
+      }
+      p {
+        line-height: 1.55;
+        max-width: 660px;
+        margin: 16px auto;
+        color: #cddeed;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: white;
+      }
+      button,
+      a {
+        font: 600 16px system-ui;
+        border: 0;
+        border-radius: 12px;
+        color: #ffcd80;
+        padding: 14px;
+        margin-bottom: 24px;
+      }
+      button {
+        background: #ffcf79;
+        color: #161a24;
+        cursor: pointer;
+      }
+      @page {
+        size: A4 landscape;
+        margin: 10mm;
+      }
+      @media print {
+        header {
+          display: none;
+        }
+        body {
+          background: white;
+        }
+        main {
+          width: 100%;
+          padding: 0;
+          max-width: none;
+        }
+        canvas {
+          width: 100%;
+          max-height: 183mm;
+          object-fit: contain;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Kale Muhafızı · Masa haritası</h1>
+        <p>
+          Haritayı yatay A4 kâğıda renkli veya siyah beyaz yazdır. Masaya düz yerleştir. Oyunda dört
+          köşeyi numara sırasıyla seç. Oynarken kâğıdı yerinden oynatma.
+        </p>
+        <button onclick="window.print()">Haritayı yazdır</button>
+        <a href="./">Oyuna dön</a>
+      </header>
+      <canvas width="1800" height="1200" aria-label="Dört köşesi numaralı kale savunma haritası"></canvas>
+    </main>
+    <script>
+      const c = document.querySelector('canvas').getContext('2d');
+      let seed = 734;
+      const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const ink = '#182e45';
+      function line(points, stroke = ink, width = 4, fill) {
+        c.beginPath();
+        for (const [x, y] of points) c.lineTo(x, y);
+        if (fill) {
+          c.closePath();
+          c.fillStyle = fill;
+          c.fill();
+        }
+        c.lineWidth = width;
+        c.strokeStyle = stroke;
+        c.stroke();
+      }
+      function circle(x, y, r, color) {
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(x, y, r, 0, 2 * Math.PI);
+        c.fill();
+      }
+      function text(value, x, y, size, color = ink) {
+        c.font = 'bold ' + size + 'px Georgia, serif';
+        c.fillStyle = color;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(value, x, y);
+      }
+      // Fixed positions, mixed shapes and asymmetric landmarks give the tracker
+      // local details at several scales, even on monochrome printers.
+      c.fillStyle = '#fffdf4';
+      c.fillRect(0, 0, 1800, 1200);
+      c.lineJoin = 'round';
+      for (let i = 0; i < 16; i++) {
+        const points = [];
+        for (let x = 20; x <= 1780; x += 10)
+          points.push([x, 80 + i * 68 + 35 * Math.sin(x / 89 + i * 0.4) + 17 * Math.sin(x / 36 + i)]);
+        line(points, '#dccfae', 3);
+      }
+      const river = [];
+      for (let j = 0; j <= 116; j++)
+        river.push([615 + 148 * Math.sin(j / 16) + 45 * Math.sin(j / 6), 20 + j * 10]);
+      line(river, ink, 82);
+      line(river, '#c4e1ea', 74);
+      for (let i = 0; i < 105; i++) {
+        const [x, y] = river[Math.floor(rand() * 115)];
+        line(
+          [
+            [x + rand() * 45 - 20, y],
+            [x + rand() * 32 - 16, y + rand() * 34],
+          ],
+          '#39677a',
+          3,
+        );
+      }
+      const places = [
+        [240, 220],
+        [1390, 180],
+        [1150, 990],
+        [1600, 720],
+        [375, 885],
+        [900, 610],
+      ];
+      for (const [x, y] of places.slice(0, -1)) {
+        const trail = [];
+        for (let t = 0; t <= 1; t += 0.025)
+          trail.push([x + (900 - x) * t + rand() * 18, y + (610 - y) * t + rand() * 18]);
+        line(trail, ink, 22);
+        line(trail, '#fffdf4', 15);
+        c.setLineDash([7, 12]);
+        line(trail, '#794d32', 5);
+        c.setLineDash([]);
+      }
+      for (let i = 0; i < 445; i++) {
+        const x = 60 + rand() * 1680,
+          y = 75 + rand() * 1050;
+        if (places.some(([u, v]) => Math.hypot(x - u, y - v) < 138)) continue;
+        if (Math.abs(x - river[Math.floor((y - 20) / 10)][0]) < 66) continue;
+        c.save();
+        c.translate(x, y);
+        c.rotate(rand() * 0.52 - 0.26);
+        const size = 0.35 + rand() * 1.23;
+        c.scale(size, size);
+        if (rand() < 0.53) {
+          line(
+            [
+              [0, -32],
+              [20, 8],
+              [11, 6],
+              [27, 27],
+              [-25, 27],
+              [-12, 5],
+              [-18, 9],
+            ],
+            ink,
+            3,
+            rand() < 0.6 ? '#25564d' : '#8da59a',
+          );
+          line(
+            [
+              [0, 5],
+              [0, 38],
+            ],
+            ink,
+            6,
+          );
+        } else if (rand() < 0.6) {
+          line(
+            [
+              [-27, 18],
+              [1, -25],
+              [28, 18],
+            ],
+            ink,
+            4,
+            '#e1b56a',
+          );
+          line(
+            [
+              [1, -25],
+              [16, 18],
+              [27, 18],
+            ],
+            ink,
+            3,
+            ink,
+          );
+        } else {
+          circle(0, 0, 10 + rand() * 13, ink);
+          circle(3, -4, 6, 'white');
+          circle(-17, 16, 5, ink);
+        }
+        c.restore();
+      }
+      const names = ['Çamlık', 'Kuzey geçidi', 'Sarnıç', 'Kaya tepesi', 'Eski köprü', 'Kale Muhafızı'];
+      places.forEach(([x, y], i) => {
+        c.save();
+        c.translate(x, y);
+        circle(0, 0, 99, ink);
+        circle(0, 0, 92, '#fffdf4');
+        circle(0, 0, 81, ink);
+        circle(0, 0, 76, '#fffdf4');
+        for (let j = 0; j < 3 + i; j++) {
+          c.save();
+          c.rotate((Math.PI * 2 * j) / (3 + i));
+          line(
+            [
+              [0, -68],
+              [15, -24],
+              [0, 0],
+              [-15, -24],
+            ],
+            ink,
+            3,
+            j % 2 ? '#b77139' : ink,
+          );
+          c.restore();
+        }
+        circle(0, 0, 20, '#fffdf4');
+        circle(0, 0, 10, ink);
+        c.fillStyle = '#fffdf4';
+        c.fillRect(-130, 99, 260, 44);
+        text(names[i], 0, 123, 36);
+        c.restore();
+      });
+      c.lineWidth = 12;
+      c.strokeStyle = ink;
+      c.strokeRect(16, 16, 1768, 1168);
+      [
+        [68, 68],
+        [1732, 68],
+        [1732, 1132],
+        [68, 1132],
+      ].forEach(([x, y], i) => {
+        circle(x, y, 60, ink);
+        text(i + 1, x, y + 3, 76, 'white');
+      });
+    </script>
+  </body>
+</html>

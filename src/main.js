@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GameEngine } from './engine/GameEngine.js';
+import { TableLock } from './ar/TableLock.js';
 import { ARManager } from './ar/ARManager.js';
 import { HandTracker } from './ar/HandTracker.js';
-import { SurfaceTracker } from './ar/SurfaceTracker.js';
+import { SurfaceTracker, validQuad } from './ar/SurfaceTracker.js';
 import { EnemyManager } from './game/EnemyManager.js';
 import { Castle } from './game/Castle.js';
 import { PhysicsWorld } from './physics/PhysicsWorld.js';
@@ -29,6 +30,7 @@ export class KaleMuhafiziAR {
   }
   set gameState(value) {
     this.state = value;
+    document.body.classList.toggle('anchored', this.mode === 'camera' && value === 'playing');
     document.body.dataset.state = value;
   }
   get gameState() {
@@ -63,6 +65,7 @@ export class KaleMuhafiziAR {
         this[key] = new Manager(this);
         await this[key].init();
       }
+      this.tableLock = new TableLock(this);
       this.handTracker = new HandTracker(this);
       this.setupEvents();
       this.uiManager.updateBest(this.best);
@@ -74,6 +77,15 @@ export class KaleMuhafiziAR {
     }
   }
   sizeCanvas() {
+    if (this.mode === 'camera') {
+      const s = Math.min(1.5, devicePixelRatio, 1440 / Math.max(innerWidth, innerHeight));
+      this.renderer.setSize(Math.round(innerWidth * s), Math.round(innerHeight * s), false);
+      const style = this.renderer.domElement.style;
+      style.width = '100%';
+      style.height = '100%';
+      style.transform = '';
+      return;
+    }
     const width = Math.min(1500, Math.max(720, innerWidth * devicePixelRatio * 1.3, innerHeight * 1.2));
     this.renderer.setSize(Math.round(width), Math.round(width / 1.25));
   }
@@ -86,6 +98,8 @@ export class KaleMuhafiziAR {
     bind('restart-btn', () => this.startGame());
     bind('menu-btn', () => this.returnToMenu());
     bind('game-menu-btn', () => this.returnToMenu());
+    bind('tracking-back', () => this.returnToMenu());
+    bind('tracking-reset', () => this.beginCalibration(this.restoring));
     bind('calibration-reset', () => this.beginCalibration(this.restoring));
     bind('calibration-back', () => this.returnToMenu());
     bind('recalibrate-btn', () => this.beginCalibration(true));
@@ -110,7 +124,7 @@ export class KaleMuhafiziAR {
         if (
           this.gameState !== 'calibrating' ||
           !e.isPrimary ||
-          e.target.closest('button,#calibration-panel')
+          e.target.closest('button,a,#calibration-panel')
         )
           return;
         this.selectCorner(e.clientX / innerWidth, e.clientY / innerHeight);
@@ -226,6 +240,8 @@ export class KaleMuhafiziAR {
   practice() {
     ++this.generation;
     this.mode = 'practice';
+    this.tableLock.dispose();
+    this.sizeCanvas();
     this.arManager.stop();
     this.handTracker.stopTracking();
     document.body.classList.add('practice');
@@ -253,16 +269,22 @@ export class KaleMuhafiziAR {
   }
   beginCalibration(restore) {
     this.restoring = restore;
+    this.sizeCanvas();
+    el('calibration-tip').textContent = 'Düz, desenli bir yüzey veya baskılı bir kâğıt seç.';
     this.gameState = 'calibrating';
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.surfaceTracker.reset();
     this.corners = [];
-    this.needsCalibration = false;
     el('calibration-marks').replaceChildren();
     el('calibration-instruction').textContent = '1/4 · Uzak sol köşeye dokun';
+    this.tableLock.begin();
   }
   selectCorner(x, y) {
+    if (!this.corners.length) {
+      if (!this.tableLock.freeze()) return;
+      el('calibration-tip').textContent = 'Görüntü donduruldu. Diğer köşeleri seç.';
+    }
     this.corners.push({ x, y });
     const mark = document.createElement('span');
     mark.textContent = String(this.corners.length);
@@ -274,17 +296,43 @@ export class KaleMuhafiziAR {
       el('calibration-instruction').textContent = count + 1 + '/4 · ' + corners[count] + ' köşeye dokun';
       return;
     }
-    if (!this.surfaceTracker.calibrate(this.corners)) {
+    if (!validQuad(this.corners)) {
       this.beginCalibration(this.restoring);
       el('calibration-instruction').textContent = 'Alan geçersiz. Uzak soldan tekrar başla.';
       return;
     }
     el('calibration-marks').replaceChildren();
-    if (this.restoring) this.resume();
-    else this.startGame();
+    this.tableLock.register(this.corners);
   }
-  startGame() {
-    if (this.needsCalibration) return this.beginCalibration(false);
+  lockLost(error = false) {
+    if (this.gameState === 'playing') {
+      this.restoring = true;
+      this.inputManager.reset();
+      this.handTracker.stopTracking();
+      this.audioManager.pauseAll();
+    }
+    this.gameState = 'locating';
+    el('tracking-message').textContent = error
+      ? 'Masa takibi açılamadı. Tekrar dene.'
+      : 'Masa görüş dışında';
+    el('tracking-tip').textContent = error
+      ? 'Bağlantıyı kontrol et veya kamerasız oyna.'
+      : 'Oyun bekliyor. Masayı ilk seçtiğin açıdan göster.';
+  }
+  lockFound() {
+    const restore = this.restoring;
+    this.restoring = true;
+    if (restore) this.resume(true);
+    else this.startGame(true);
+  }
+  findTable(restore) {
+    this.restoring = restore;
+    this.tableLock.reacquire();
+    this.gameState = 'locating';
+    el('tracking-message').textContent = 'Masa aranıyor…';
+  }
+  startGame(verified = false) {
+    if (this.mode === 'camera' && !verified) return this.findTable(false);
     if (!this.surfaceTracker.isCalibrated) return;
     this.inputManager.reset();
     this.enemyManager.reset();
@@ -303,7 +351,7 @@ export class KaleMuhafiziAR {
     this.uiManager.updateHandPower(100, 100);
     this.audioManager.resumeAll();
     this.gameEngine.startWave(1);
-    this.resume();
+    this.resume(verified);
   }
   pause() {
     if (this.gameState !== 'playing') return;
@@ -313,8 +361,8 @@ export class KaleMuhafiziAR {
     this.audioManager.pauseAll();
     el('recalibrate-btn').hidden = this.mode !== 'camera';
   }
-  resume() {
-    if (this.needsCalibration) return this.beginCalibration(true);
+  resume(verified = false) {
+    if (this.mode === 'camera' && !verified) return this.findTable(true);
     this.audioManager.resumeAll();
     this.gameState = 'playing';
     this.uiManager.updateEnemyCount(
@@ -342,7 +390,10 @@ export class KaleMuhafiziAR {
   animate(t) {
     if (this.gameState === 'disposed') return;
     this.raf = requestAnimationFrame((n) => this.animate(n));
-    if (document.hidden || this.gameState !== 'playing') return;
+    if (document.hidden) return;
+    if (this.mode === 'camera' && ['playing', 'locating'].includes(this.gameState))
+      this.tableLock.update(t);
+    if (this.gameState !== 'playing') return;
     const dt = Math.min(0.06, Math.max(0, (t - this.lastFrame) / 1000));
     this.lastFrame = t;
     this.defense.tick(dt);
@@ -356,17 +407,22 @@ export class KaleMuhafiziAR {
     this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge));
     this.uiManager.updateHandPower(this.handPower, 100);
     this.vfx.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(
+      this.scene,
+      this.mode === 'camera' ? this.surfaceTracker.trackedCamera : this.camera,
+    );
   }
   onResize() {
     this.sizeCanvas();
-    if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) this.practiceSurface();
-    else if (this.gameState === 'calibrating') this.beginCalibration(this.restoring);
-    else if (this.mode === 'camera' && this.surfaceTracker.isCalibrated) {
-      this.needsCalibration = true;
-      this.pause();
+    if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) {
+      this.practiceSurface();
+      this.renderer.render(this.scene, this.camera);
+    } else if (this.gameState === 'calibrating' && this.corners.length) {
+      this.beginCalibration(this.restoring);
+    } else if (this.mode === 'camera' && this.tableLock.active) {
+      if (this.gameState === 'playing') this.lockLost();
+      this.tableLock.reacquire();
     }
-    if (this.surfaceTracker.isCalibrated) this.renderer.render(this.scene, this.camera);
   }
   addScore(n) {
     this.score += n;
@@ -411,7 +467,7 @@ export class KaleMuhafiziAR {
   returnToMenu() {
     ++this.generation;
     this.gameState = 'permission';
-    this.needsCalibration = false;
+    this.tableLock.dispose();
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.arManager.stop();
@@ -435,6 +491,7 @@ export class KaleMuhafiziAR {
     ++this.generation;
     cancelAnimationFrame(this.raf);
     this.events.abort();
+    this.tableLock.dispose();
     this.inputManager.cleanup();
     this.handTracker.cleanup();
     this.arManager.cleanup();
