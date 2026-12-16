@@ -1,160 +1,450 @@
 import * as THREE from 'three';
-import {GameEngine} from './engine/GameEngine.js';
-import {ARManager} from './ar/ARManager.js';
-import {HandTracker} from './ar/HandTracker.js';
-import {SurfaceTracker} from './ar/SurfaceTracker.js';
-import {EnemyManager} from './game/EnemyManager.js';
-import {Castle} from './game/Castle.js';
-import {PhysicsWorld} from './physics/PhysicsWorld.js';
-import {InputManager} from './input/InputManager.js';
-import {UIManager} from './ui/UIManager.js';
-import {AudioManager} from './audio/AudioManager.js';
-import {VFXManager} from './utils/VFXManager.js';
-import {ComboTracker,loadBest,saveBest} from './engine/rules.js';
-const el=id=>document.getElementById(id);
-export class KaleMuhafiziAR{
-  constructor(){this.gameState='loading';this.currentWave=1;this.score=0;this.castleHealth=100;this.maxCastleHealth=100;this.handPower=100;this.maxHandPower=100;this.enemiesKilled=0;this.shield=false;this.mode='camera';this.events=new AbortController();this.generation=0;this.combo=new ComboTracker();this.best=loadBest();}
-  async init(){
-    try{
-      this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
-      this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.setSize(innerWidth,innerHeight);
-      this.renderer.setClearColor(0,0);this.renderer.domElement.style.pointerEvents='none';el('canvas-container').append(this.renderer.domElement);
-      this.scene=new THREE.Scene();this.camera=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.01,30);
-      this.camera.position.set(0,1.65,1.95);this.camera.lookAt(0,0,0);this.camera.updateMatrixWorld(true);
-      this.scene.add(new THREE.HemisphereLight(0xffe9cb,0x46556b,2));
-      const sun=new THREE.DirectionalLight(0xffe2b8,2.1);sun.position.set(2,4,2);this.scene.add(sun);
-      this.arManager=new ARManager(this);await this.arManager.init();
-      this.surfaceTracker=new SurfaceTracker(this);await this.surfaceTracker.init();
-      this.physicsWorld=new PhysicsWorld(this);await this.physicsWorld.init();
-      this.castle=new Castle(this);await this.castle.init();this.castle.mesh.visible=false;
-      this.vfx=new VFXManager(this);this.vfx.init();
-      this.audioManager=new AudioManager(this);await this.audioManager.init();
-      this.uiManager=new UIManager(this);await this.uiManager.init();
-      this.enemyManager=new EnemyManager(this);await this.enemyManager.init();
-      this.gameEngine=new GameEngine(this);await this.gameEngine.init();
-      this.handTracker=new HandTracker(this);try{await this.handTracker.init();this.handAvailable=true;}catch(error){this.handAvailable=false;this.handTracker.lastError=String(error?.message??error).slice(0,300);console.warn('Hand tracker initialization failed',this.handTracker.lastError);}
-      this.inputManager=new InputManager(this);await this.inputManager.init();
-      this.setupEvents();this.gameState='permission';if(!this.handAvailable)el('camera-status').textContent='El takibi başlatılamadı. Dokunmatik kontrol kullanılabilir.';el('loading').classList.add('hidden');
-      this.lastFrame=performance.now();this.raf=requestAnimationFrame(t=>this.animate(t));
-    }catch(error){this.showError('Oyun başlatılamadı: '+String(error?.message??error));}
+import { GameEngine } from './engine/GameEngine.js';
+import { ARManager } from './ar/ARManager.js';
+import { HandTracker } from './ar/HandTracker.js';
+import { SurfaceTracker } from './ar/SurfaceTracker.js';
+import { EnemyManager } from './game/EnemyManager.js';
+import { Castle } from './game/Castle.js';
+import { PhysicsWorld } from './physics/PhysicsWorld.js';
+import { InputManager } from './input/InputManager.js';
+import { UIManager } from './ui/UIManager.js';
+import { AudioManager } from './audio/AudioManager.js';
+import { VFXManager } from './utils/VFXManager.js';
+import { ComboTracker, loadBest, saveBest } from './engine/rules.js';
+import { Defense } from './engine/defense.js';
+import './ui/landscape.js';
+
+const el = (id) => document.getElementById(id);
+const corners = ['uzak sol', 'uzak sağ', 'yakın sağ', 'yakın sol'];
+
+export class KaleMuhafiziAR {
+  constructor() {
+    this.gameState = 'loading';
+    this.mode = 'camera';
+    this.events = new AbortController();
+    this.generation = 0;
+    this.combo = new ComboTracker();
+    this.best = loadBest();
+    this.shield = false;
   }
-  setupEvents(){
-    const signal=this.events.signal,bind=(id,fn)=>el(id).addEventListener('click',fn,{signal});
-    bind('camera-allow-btn',()=>void this.requestCamera());
-    bind('practice-btn',()=>this.practice());
-    bind('restart-btn',()=>this.startGame());
-    bind('menu-btn',()=>this.returnToMenu());
-    bind('recalibrate-btn',()=>{if(this.mode==='camera'&&this.arManager.stream)this.beginCalibration();});
-    bind('calibration-reset',()=>this.beginCalibration());
-    bind('calibration-back',()=>this.returnToMenu());
-    bind('game-menu-btn',()=>this.returnToMenu());
-    window.addEventListener('pointerdown',e=>{
-      if(this.gameState!=='calibrating'||e.target.closest('button,#calibration-panel'))return;
-      this.selectCorner(e.clientX/innerWidth,e.clientY/innerHeight);
-    },{signal});
-    window.addEventListener('resize',()=>this.onResize(),{signal});
-    document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.pauseAll();}
-      else if(this.gameState==='playing'){this.lastFrame=performance.now();this.audioManager.resumeAll();if(this.handAvailable&&this.mode==='camera')this.handTracker.startTracking(this.arManager.videoElement);}
-    },{signal});
-    window.addEventListener('pagehide',()=>this.cleanup(),{signal,once:true});
+  set gameState(value) {
+    this.state = value;
+    document.body.dataset.state = value;
   }
-  async requestCamera(){
-    if(this.gameState==='requesting')return;
-    this.gameState='requesting';this.mode='camera';const epoch=++this.generation;
-    el('camera-allow-btn').disabled=true;el('camera-status').textContent='Kamera açılıyor…';
-    this.audioManager.resumeAll();
-    try{
-      if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera için HTTPS ve desteklenen tarayıcı gerekli.');
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-      if(epoch!==this.generation){stream.getTracks().forEach(t=>t.stop());return;}
-      await this.arManager.setVideoStream(stream);
-      if(epoch!==this.generation){this.arManager.stop();return;}
-      el('camera-prompt').style.display='none';this.beginCalibration();
-    }catch(error){
-      if(epoch!==this.generation)return;
-      this.arManager.stop();this.gameState='permission';el('camera-status').textContent='Kamera açılamadı. İzni kontrol et veya kamerasız deneme seç. '+String(error?.name??'');
-    }finally{el('camera-allow-btn').disabled=false;}
+  get gameState() {
+    return this.state;
   }
-  practice(){
-    ++this.generation;this.mode='practice';this.arManager.stop();this.handTracker.stopTracking();this.audioManager.resumeAll();
-    el('camera-prompt').style.display='none';document.body.classList.add('practice');
-    this.surfaceTracker.calibrate([{x:.09,y:.26},{x:.91,y:.26},{x:.97,y:.81},{x:.03,y:.81}]);this.startGame();
-  }
-  beginCalibration(){
-    this.gameState='calibrating';this.inputManager.reset();this.handTracker.stopTracking();this.enemyManager.reset();this.gameEngine.reset();
-    this.surfaceTracker.reset();this.castle.mesh.visible=false;this.corners=[];
-    el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';
-    el('game-over').classList.remove('visible');el('calibration-panel').hidden=false;el('calibration-marks').replaceChildren();
-    el('calibration-instruction').textContent='1/4 • Masanın uzak sol köşesine dokun.';
-  }
-  selectCorner(x,y){
-    if(this.corners.length>=4)return;
-    this.corners.push({x,y});const mark=document.createElement('span');mark.textContent=String(this.corners.length);mark.style.left=(x*100)+'%';mark.style.top=(y*100)+'%';el('calibration-marks').append(mark);
-    const labels=['uzak sağ','yakın sağ','yakın sol'];
-    if(this.corners.length<4){el('calibration-instruction').textContent=(this.corners.length+1)+'/4 • Masanın '+labels[this.corners.length-1]+' köşesine dokun.';return;}
-    if(!this.surfaceTracker.calibrate(this.corners)){
-      el('calibration-instruction').textContent='Köşeler geçersiz. Tekrar seç.';this.corners=[];el('calibration-marks').replaceChildren();return;
+  async init() {
+    try {
+      this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      this.renderer.setClearColor(0, 0);
+      el('canvas-container').append(this.renderer.domElement);
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera(43, 1.25, 0.01, 30);
+      this.camera.position.set(0, 2.08, 1.55);
+      this.camera.lookAt(0, 0, 0);
+      this.sizeCanvas();
+      this.scene.add(new THREE.HemisphereLight(0xfff4ec, 0x617098, 1.8));
+      const sun = new THREE.DirectionalLight(0xffe2b8, 2.1);
+      sun.position.set(2, 4, 2);
+      this.scene.add(sun);
+      for (const [key, Manager] of Object.entries({
+        arManager: ARManager,
+        surfaceTracker: SurfaceTracker,
+        physicsWorld: PhysicsWorld,
+        castle: Castle,
+        vfx: VFXManager,
+        audioManager: AudioManager,
+        uiManager: UIManager,
+        enemyManager: EnemyManager,
+        gameEngine: GameEngine,
+        inputManager: InputManager,
+      })) {
+        this[key] = new Manager(this);
+        await this[key].init();
+      }
+      this.handTracker = new HandTracker(this);
+      this.setupEvents();
+      this.uiManager.updateBest(this.best);
+      this.gameState = 'permission';
+      this.raf = requestAnimationFrame((t) => this.animate(t));
+    } catch (error) {
+      console.error(error);
+      this.showError('Oyun açılamadı. WebGL 2 destekli güncel bir tarayıcıda tekrar dene.');
     }
+  }
+  sizeCanvas() {
+    const width = Math.min(1500, Math.max(720, innerWidth * devicePixelRatio * 1.3, innerHeight * 1.2));
+    this.renderer.setSize(Math.round(width), Math.round(width / 1.25));
+  }
+  setupEvents() {
+    const signal = this.events.signal;
+    const bind = (id, fn) => el(id).addEventListener('click', fn, { signal });
+    bind('camera-allow-btn', () => this.requestCamera());
+    bind('practice-btn', () => this.practice());
+    bind('guide-btn', () => el('guide').showModal());
+    bind('restart-btn', () => this.startGame());
+    bind('menu-btn', () => this.returnToMenu());
+    bind('game-menu-btn', () => this.returnToMenu());
+    bind('calibration-reset', () => this.beginCalibration(this.restoring));
+    bind('calibration-back', () => this.returnToMenu());
+    bind('recalibrate-btn', () => this.beginCalibration(true));
+    bind('pause-btn', () => this.pause());
+    bind('resume-btn', () => this.resume());
+    bind('endless', () => {
+      if (this.gameState === 'victory') this.nextWave();
+    });
+    bind('blast', () => {
+      if (!this.defense.cast(this))
+        this.uiManager.showToast('Düşmanın masaya çıkmasını bekle.', 'info', 1200);
+    });
+    for (const id of ['sound', 'mute-btn'])
+      bind(id, () => {
+        this.audioManager.toggleMute();
+        for (const key of ['sound', 'mute-btn'])
+          el(key).textContent = this.audioManager.muted ? 'Ses kapalı' : 'Ses açık';
+      });
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (
+          this.gameState !== 'calibrating' ||
+          !e.isPrimary ||
+          e.target.closest('button,#calibration-panel')
+        )
+          return;
+        this.selectCorner(e.clientX / innerWidth, e.clientY / innerHeight);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape') {
+          if (this.gameState === 'playing') this.pause();
+          else if (this.gameState === 'paused') this.resume();
+        }
+      },
+      { signal },
+    );
+    window.addEventListener('resize', () => this.onResize(), { signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) this.pause();
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'pagehide',
+      (e) => {
+        if (e.persisted) this.returnToMenu();
+        else this.cleanup();
+      },
+      { signal },
+    );
+    this.renderer.domElement.addEventListener(
+      'webglcontextlost',
+      () => {
+        this.returnToMenu();
+        this.showError('Grafik bağlantısı kesildi. Sayfayı yenile.');
+      },
+      { signal },
+    );
+  }
+  async requestCamera() {
+    if (this.gameState !== 'permission') return;
+    this.gameState = 'requesting';
+    this.mode = 'camera';
+    const epoch = ++this.generation;
+    el('camera-allow-btn').disabled = true;
+    el('camera-status').textContent = 'Kamera izni bekleniyor…';
+    this.audioManager.resumeAll();
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Error('Camera unavailable');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      if (epoch !== this.generation) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream.getVideoTracks()[0].addEventListener(
+        'ended',
+        () => {
+          if (this.arManager.stream !== stream) return;
+          this.returnToMenu();
+          el('camera-status').textContent = 'Kamera bağlantısı kesildi. Yeniden açabilirsin.';
+        },
+        { once: true },
+      );
+      await this.arManager.setVideoStream(stream);
+      if (epoch !== this.generation) return;
+      this.beginCalibration(false);
+      this.prepareHands();
+    } catch (error) {
+      if (epoch !== this.generation) return;
+      this.returnToMenu();
+      el('camera-status').textContent =
+        error.name === 'NotAllowedError'
+          ? 'Kamera izni verilmedi. Site ayarlarından izin ver veya kamerasız oyna.'
+          : 'Kamera açılamadı. Başka bir uygulama kullanıyorsa kapat veya kamerasız oyna.';
+    } finally {
+      if (epoch === this.generation) el('camera-allow-btn').disabled = false;
+    }
+  }
+  async prepareHands() {
+    if (this.handAvailable || this.preparingHands) return;
+    this.preparingHands = true;
+    try {
+      await this.handTracker.init();
+      this.handAvailable = true;
+      if (this.gameState === 'disposed') this.handTracker.cleanup();
+      else if (this.mode === 'camera' && this.gameState === 'playing') this.startTracking();
+    } catch (error) {
+      this.handTracker.lastError = String(error?.message ?? error);
+      this.handAvailable = false;
+      if (this.mode === 'camera' && this.gameState === 'playing') this.touchFallback();
+    } finally {
+      this.preparingHands = false;
+    }
+  }
+  touchFallback() {
+    el('control-mode').textContent = 'Dokunmatik kontrol';
+    this.uiManager.showToast('El takibi açılamadı. Dokunarak devam edebilirsin.', 'warning');
+  }
+  startTracking() {
+    if (this.mode === 'practice') {
+      el('control-mode').textContent = 'Dokunmatik kontrol';
+    } else if (this.handAvailable) {
+      this.handTracker.startTracking(this.arManager.videoElement);
+      el('control-mode').textContent = 'El takibi ve dokunma';
+    } else if (this.preparingHands) el('control-mode').textContent = 'El takibi yükleniyor…';
+    else this.touchFallback();
+  }
+  practice() {
+    ++this.generation;
+    this.mode = 'practice';
+    this.arManager.stop();
+    this.handTracker.stopTracking();
+    document.body.classList.add('practice');
+    this.practiceSurface();
     this.startGame();
   }
-  startGame(){
-    if(!this.surfaceTracker.isCalibrated)return;
-    this.inputManager.reset();this.enemyManager.reset();this.physicsWorld.reset();this.castle.reset();this.vfx.reset();this.combo.reset();
-    this.score=0;this.enemiesKilled=0;this.castleHealth=100;this.handPower=100;this.gameEngine.reset();this.castle.mesh.visible=true;
-    this.gameState='playing';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
-    el('hud').style.display='flex';el('castle-health').style.display='block';el('game-tools').hidden=false;el('recalibrate-btn').hidden=this.mode!=='camera';
-    el('controls-help').style.display='block';el('controls-help').classList.remove('compact');clearTimeout(this.helpTimer);this.helpTimer=setTimeout(()=>el('controls-help').classList.add('compact'),8000);el('control-mode').textContent=this.mode==='camera'?'Kamera AR • telefonu sabit tut':'Kamerasız deneme';
-    if(this.handAvailable&&this.mode==='camera')this.handTracker.startTracking(this.arManager.videoElement);
-    this.uiManager.updateScore(0);this.uiManager.updateBest(this.best);this.uiManager.updateCastleHealth(100,100);this.uiManager.updateHandPower(100,100);this.gameEngine.startWave(1);this.lastFrame=performance.now();
+  practiceSurface() {
+    const width = Math.min(
+      innerWidth * 0.92,
+      (innerHeight - 150) * 1.88,
+      Math.max(1050, innerWidth * 0.6),
+    );
+    const height = Math.min(innerHeight - 158, width * 0.94, Math.max(660, innerHeight * 0.56));
+    const x = width / innerWidth / 2,
+      y = height / innerHeight / 2;
+    this.surfaceTracker.calibrate(
+      [
+        { x: 0.5 - x * 0.88, y: 0.5 - y * 0.87 },
+        { x: 0.5 + x * 0.88, y: 0.5 - y * 0.87 },
+        { x: 0.5 + x, y: 0.5 + y },
+        { x: 0.5 - x, y: 0.5 + y },
+      ],
+      false,
+    );
   }
-  animate(t){
-    if(this.gameState==='disposed')return;
-    this.raf=requestAnimationFrame(n=>this.animate(n));
-    const dt=Math.min(.05,Math.max(0,(t-this.lastFrame)/1000));this.lastFrame=t;
-    if(document.hidden)return;
-    if(this.gameState==='playing'){
-      this.handTracker.update();this.inputManager.update(dt);this.enemyManager.beforePhysics(dt);
-      if(this.gameState==='playing'){
-        this.physicsWorld.update(dt);this.enemyManager.update(dt);this.castle.update(dt);this.gameEngine.update(dt);
-        this.handPower=Math.min(100,this.handPower+dt*(this.shield?2:7));this.uiManager.updateHandPower(this.handPower,100);
-      }
+  beginCalibration(restore) {
+    this.restoring = restore;
+    this.gameState = 'calibrating';
+    this.inputManager.reset();
+    this.handTracker.stopTracking();
+    this.surfaceTracker.reset();
+    this.corners = [];
+    this.needsCalibration = false;
+    el('calibration-marks').replaceChildren();
+    el('calibration-instruction').textContent = '1/4 · Uzak sol köşeye dokun';
+  }
+  selectCorner(x, y) {
+    this.corners.push({ x, y });
+    const mark = document.createElement('span');
+    mark.textContent = String(this.corners.length);
+    mark.style.left = x * 100 + '%';
+    mark.style.top = y * 100 + '%';
+    el('calibration-marks').append(mark);
+    const count = this.corners.length;
+    if (count < 4) {
+      el('calibration-instruction').textContent = count + 1 + '/4 · ' + corners[count] + ' köşeye dokun';
+      return;
     }
-    this.vfx?.update(dt);
-    this.renderer.render(this.scene,this.camera);
-  }
-  onResize(){
-    this.renderer.setSize(innerWidth,innerHeight);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();
-    if(this.gameState==='playing'&&this.mode==='camera')this.beginCalibration();
-    else if(this.gameState==='calibrating')this.beginCalibration();
-    else if(this.surfaceTracker.isCalibrated)this.surfaceTracker.applyProjection();
-  }
-  addScore(n){if(n>0&&this.enemiesKilled===1)el('controls-help')?.classList.add('compact');this.score+=n;this.uiManager.updateScore(this.score);}
-  damageCastle(n){
-    if(this.gameState!=='playing')return;
-    this.castleHealth=Math.max(0,this.castleHealth-n*(this.shield?.2:1));
-    this.castle.health=this.castleHealth;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(this.castleHealth,100);
-    if(this.castleHealth<=0){
-      this.gameState='gameOver';this.inputManager.reset();this.handTracker.stopTracking();this.audioManager.playGameOver();
-      const result=saveBest(this.score);this.best=result.best;
-      this.uiManager.showGameOver(this.score,this.currentWave,{best:result.best,record:result.record,kills:this.enemiesKilled,bestCombo:this.combo.best,perfectWaves:this.gameEngine.perfectWaves});
+    if (!this.surfaceTracker.calibrate(this.corners)) {
+      this.beginCalibration(this.restoring);
+      el('calibration-instruction').textContent = 'Alan geçersiz. Uzak soldan tekrar başla.';
+      return;
     }
+    el('calibration-marks').replaceChildren();
+    if (this.restoring) this.resume();
+    else this.startGame();
   }
-  repairCastle(health){
-    if(this.gameState!=='playing')return;
-    const gained=Math.round(health-this.castleHealth);if(gained<=0)return;
-    this.castleHealth=health;this.castle.health=health;this.castle.updateVisualDamage();this.uiManager.updateCastleHealth(health,100);
-    this.vfx?.burst({x:0,y:.35,z:0},0x7ee08a,24,.7);
+  startGame() {
+    if (this.needsCalibration) return this.beginCalibration(false);
+    if (!this.surfaceTracker.isCalibrated) return;
+    this.inputManager.reset();
+    this.enemyManager.reset();
+    this.physicsWorld.reset();
+    this.castle.reset();
+    this.castle.show(true);
+    this.vfx.reset();
+    this.combo.reset();
+    this.defense = new Defense();
+    this.score = this.enemiesKilled = 0;
+    this.castleHealth = this.handPower = 100;
+    this.gameEngine.reset();
+    this.uiManager.clear();
+    this.uiManager.updateScore(0);
+    this.uiManager.updateCastleHealth(100, 100);
+    this.uiManager.updateHandPower(100, 100);
+    this.audioManager.resumeAll();
+    this.gameEngine.startWave(1);
+    this.resume();
   }
-  useHandPower(n){this.handPower=Math.max(0,this.handPower-n);return this.handPower>0;}
-  returnToMenu(){
-    ++this.generation;clearTimeout(this.helpTimer);this.gameState='permission';this.inputManager.reset();this.handTracker.stopTracking();this.arManager.stop();this.enemyManager.reset();this.vfx.reset();this.surfaceTracker.reset();this.castle.mesh.visible=false;document.body.classList.remove('practice');
-    el('camera-prompt').style.display='block';el('camera-status').textContent='';el('hud').style.display='none';el('castle-health').style.display='none';el('game-tools').hidden=true;el('controls-help').style.display='none';el('calibration-panel').hidden=true;el('calibration-marks').replaceChildren();el('game-over').classList.remove('visible');
+  pause() {
+    if (this.gameState !== 'playing') return;
+    this.gameState = 'paused';
+    this.inputManager.reset();
+    this.handTracker.stopTracking();
+    this.audioManager.pauseAll();
+    el('recalibrate-btn').hidden = this.mode !== 'camera';
   }
-  showError(message){el('loading').classList.add('hidden');el('camera-status').textContent=message;el('camera-allow-btn').disabled=true;el('practice-btn').disabled=true;}
-  cleanup(){
-    if(this.gameState==='disposed')return;
-    this.gameState='disposed';++this.generation;clearTimeout(this.helpTimer);cancelAnimationFrame(this.raf);this.events.abort();this.inputManager?.cleanup();this.handTracker?.cleanup();this.arManager?.cleanup();this.enemyManager?.reset();this.vfx?.cleanup();this.physicsWorld?.cleanup();this.audioManager?.cleanup();this.renderer?.dispose();
+  resume() {
+    if (this.needsCalibration) return this.beginCalibration(true);
+    this.audioManager.resumeAll();
+    this.gameState = 'playing';
+    this.uiManager.updateEnemyCount(
+      this.enemyManager.total - this.enemyManager.spawned + this.enemyManager.enemies.length,
+    );
+    this.lastFrame = performance.now();
+    this.startTracking();
+    if (document.hidden) this.pause();
+  }
+  offerUpgrade(bonus, perfect) {
+    this.gameState = 'upgrade';
+    this.inputManager.reset();
+    this.handTracker.stopTracking();
+    el('reward').textContent =
+      (perfect ? 'Kusursuz dalga' : 'Dalga ' + this.currentWave + ' bitti') + ' · +' + bonus;
+  }
+  chooseUpgrade(key) {
+    if (this.gameState === 'upgrade' && this.defense.upgrade(key)) this.nextWave();
+  }
+  nextWave() {
+    this.uiManager.clear();
+    this.gameEngine.startWave(this.currentWave + 1);
+    this.resume();
+  }
+  animate(t) {
+    if (this.gameState === 'disposed') return;
+    this.raf = requestAnimationFrame((n) => this.animate(n));
+    if (document.hidden || this.gameState !== 'playing') return;
+    const dt = Math.min(0.06, Math.max(0, (t - this.lastFrame) / 1000));
+    this.lastFrame = t;
+    this.defense.tick(dt);
+    this.handTracker.update();
+    this.inputManager.update(dt);
+    this.enemyManager.beforePhysics(dt);
+    if (this.gameState !== 'playing') return;
+    this.physicsWorld.update(dt);
+    this.enemyManager.update(dt);
+    this.gameEngine.update(dt);
+    this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge));
+    this.uiManager.updateHandPower(this.handPower, 100);
+    this.vfx.update(dt);
+    this.renderer.render(this.scene, this.camera);
+  }
+  onResize() {
+    this.sizeCanvas();
+    if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) this.practiceSurface();
+    else if (this.gameState === 'calibrating') this.beginCalibration(this.restoring);
+    else if (this.mode === 'camera' && this.surfaceTracker.isCalibrated) {
+      this.needsCalibration = true;
+      this.pause();
+    }
+    if (this.surfaceTracker.isCalibrated) this.renderer.render(this.scene, this.camera);
+  }
+  addScore(n) {
+    this.score += n;
+    this.uiManager.updateScore(this.score);
+  }
+  damageCastle(n) {
+    if (this.gameState !== 'playing') return;
+    const damage = n * (this.shield ? 0.2 : 1) * this.defense.damageFactor;
+    this.setHealth(Math.max(0, this.castleHealth - damage));
+    if (this.castleHealth <= 0) this.finish(false);
+  }
+  setHealth(health) {
+    this.castleHealth = this.castle.health = health;
+    this.castle.updateVisualDamage();
+    this.uiManager.updateCastleHealth(health, 100);
+  }
+  finish(won) {
+    this.gameState = won ? 'victory' : 'gameOver';
+    this.inputManager.reset();
+    this.handTracker.stopTracking();
+    if (!won) this.audioManager.playGameOver();
+    const record = this.score > this.best;
+    this.best = Math.max(this.best, saveBest(this.score).best);
+    el('game-over-title').textContent = won ? 'Kale kurtuldu!' : 'Kale düştü';
+    el('endless').hidden = !won;
+    this.uiManager.showGameOver(this.score, this.currentWave, {
+      best: this.best,
+      record,
+      kills: this.enemiesKilled,
+      bestCombo: this.combo.best,
+      perfectWaves: this.gameEngine.perfectWaves,
+    });
+  }
+  repairCastle(health) {
+    if (this.gameState !== 'playing' || health <= this.castleHealth) return;
+    this.setHealth(health);
+    this.vfx.burst({ x: 0, y: 0.35, z: 0 }, 0x7ee08a, 24, 0.7);
+  }
+  useHandPower(n) {
+    this.handPower = Math.max(0, this.handPower - n);
+  }
+  returnToMenu() {
+    ++this.generation;
+    this.gameState = 'permission';
+    this.needsCalibration = false;
+    this.inputManager.reset();
+    this.handTracker.stopTracking();
+    this.arManager.stop();
+    this.enemyManager.reset();
+    this.vfx.reset();
+    this.surfaceTracker.reset();
+    this.castle.show(false);
+    this.uiManager.clear();
+    document.body.classList.remove('practice');
+    el('camera-allow-btn').disabled = false;
+    el('camera-status').textContent = '';
+    el('calibration-marks').replaceChildren();
+  }
+  showError(message) {
+    this.gameState = 'permission';
+    el('camera-status').textContent = message;
+    el('camera-allow-btn').disabled = el('practice-btn').disabled = true;
+  }
+  cleanup() {
+    this.gameState = 'disposed';
+    ++this.generation;
+    cancelAnimationFrame(this.raf);
+    this.events.abort();
+    this.inputManager.cleanup();
+    this.handTracker.cleanup();
+    this.arManager.cleanup();
+    this.enemyManager.reset();
+    this.vfx.cleanup();
+    this.physicsWorld.cleanup();
+    this.audioManager.cleanup();
+    this.renderer.dispose();
   }
 }
-if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{window.game=new KaleMuhafiziAR();void window.game.init();},{once:true});
+
+window.game = new KaleMuhafiziAR();
+void window.game.init();

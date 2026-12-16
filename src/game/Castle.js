@@ -1,120 +1,165 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// Bake the keep, battlements and gate together. One draw call for the stonework.
 export class Castle {
-  constructor(gameInstance) {
-    this.game = gameInstance;
-    this.mesh = null;
-    this.health = 100;
-    this.maxHealth = 100;
-    this.towers = [];
-    this.wallSegments = [];
+  constructor(game) {
+    this.game = game;
+    this.health = this.maxHealth = 100;
   }
-
   async init() {
-    this.createCastleMesh();
-  }
-
-  createCastleMesh() {
-    const group = new THREE.Group();
-    const castleHeight = 0.6;
-    const castleWidth = 0.4;
-    const castleDepth = 0.3;
-
-    // Main castle body
-    const bodyGeo = new THREE.BoxGeometry(castleWidth, castleHeight, castleDepth);
-    const bodyMat = new THREE.MeshStandardMaterial({ 
-      color: 0x8b7355, 
-      roughness: 0.8,
-      metalness: 0.1 
-    });
-    const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.position.y = castleHeight / 2;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    group.add(body);
-
-    // Four corner towers
-    const towerPositions = [
-      [castleWidth/2, 0, castleDepth/2],
-      [-castleWidth/2, 0, castleDepth/2],
-      [castleWidth/2, 0, -castleDepth/2],
-      [-castleWidth/2, 0, -castleDepth/2]
-    ];
-
-    towerPositions.forEach(pos => {
-      const towerGeo = new THREE.CylinderGeometry(0.05, 0.06, castleHeight + 0.1, 8);
-      const towerMat = new THREE.MeshStandardMaterial({ 
-        color: 0x6b5b45, 
-        roughness: 0.7,
-        metalness: 0.1 
-      });
-      const tower = new THREE.Mesh(towerGeo, towerMat);
-      tower.position.set(pos[0], castleHeight/2 + 0.05, pos[2]);
-      tower.castShadow = true;
-      tower.receiveShadow = true;
-      group.add(tower);
-      this.towers.push(tower);
-    });
-
-    // Battlements
-    const battlementGeo = new THREE.BoxGeometry(castleWidth + 0.1, 0.05, castleDepth + 0.1);
-    const battlementMat = new THREE.MeshStandardMaterial({ color: 0x7a6a50 });
-    const battlements = new THREE.Mesh(battlementGeo, battlementMat);
-    battlements.position.y = castleHeight + 0.025;
-    battlements.castShadow = true;
-    group.add(battlements);
-
-    // Keep the castle miniature relative to the 1.5 × 1 metre arena.
-    group.scale.setScalar(.75);
-    const shieldGeo = new THREE.SphereGeometry(.29,24,12,0,Math.PI*2,0,Math.PI/2);
-    this.shieldMesh = new THREE.Mesh(shieldGeo,new THREE.MeshBasicMaterial({color:0x54c8ff,transparent:true,opacity:.23,wireframe:true,depthWrite:false}));
-    this.shieldMesh.visible=false; group.add(this.shieldMesh);
-    this.mesh = group;
+    this.mesh = new THREE.Group();
     this.game.scene.add(this.mesh);
-  }
-
-  update(deltaTime) {
-    // Castle can have animations, tower rotations, etc.
-    this.towers.forEach((tower, i) => {
-      tower.rotation.y += deltaTime * 0.1 * (i % 2 === 0 ? 1 : -1);
-    });
-  }
-
-  setShield(active){if(this.shieldMesh)this.shieldMesh.visible=Boolean(active);}
-
-  takeDamage(amount) {
-    this.health = Math.max(0, this.health - amount);
-    this.updateVisualDamage();
-    return this.health <= 0;
-  }
-
-  updateVisualDamage() {
-    const healthRatio = this.health / this.maxHealth;
-    // Visual feedback: change material color or add cracks
-    if (this.mesh && this.mesh.children[0]) {
-      const bodyMat = this.mesh.children[0].material;
-      bodyMat.color.setHSL(0.08, 0.3, 0.4 * healthRatio + 0.15);
+    const parts = [];
+    const part = (geometry, color, x, y, z, angle = 0) => {
+      const g = geometry.index ? geometry.toNonIndexed() : geometry;
+      const tint = new THREE.Color(color);
+      const colors = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      g.rotateY(angle).translate(x, y, z);
+      parts.push(g);
+    };
+    const box = (x, y, z, w, h, d, color) => part(new THREE.BoxGeometry(w, h, d), color, x, y, z);
+    const tower = (x, z, h, r) => {
+      part(new THREE.CylinderGeometry(r, r * 1.14, h, 8), 0xe2c4a1, x, h / 2, z);
+      part(new THREE.CylinderGeometry(r * 1.24, r, 0.026, 8), 0xe6ad59, x, h, z);
+      part(new THREE.ConeGeometry(r * 1.32, r * 1.85, 8), 0x22649c, x, h + 0.91 * r + 0.012, z);
+      part(new THREE.SphereGeometry(0.01, 6, 4), 0xffb33d, x, h + 1.85 * r + 0.01, z);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        part(
+          new THREE.BoxGeometry(0.014, h * 0.18, 0.008),
+          0x382f45,
+          x + r * Math.sin(a),
+          h * 0.76,
+          z + r * Math.cos(a),
+          a,
+        );
+        part(
+          new THREE.BoxGeometry(0.008, h * 0.11, 0.01),
+          0xffac37,
+          x + r * Math.sin(a),
+          h * 0.75,
+          z + r * Math.cos(a),
+          a,
+        );
+      }
+    };
+    box(0, 0.065, 0, 0.3, 0.13, 0.208, 0xc1a388);
+    box(0, 0.128, 0, 0.307, 0.018, 0.215, 0xe7ce99);
+    for (let side of [-1, 1]) {
+      for (let i = -3; i <= 3; i++) box(i * 0.033, 0.148, side * 0.098, 0.019, 0.03, 0.02, 0xe1c8a4);
+      for (let i = -2; i <= 2; i++) box(side * 0.142, 0.148, i * 0.028, 0.02, 0.03, 0.018, 0xe1c8a4);
+      for (let x of [-0.143, 0.143]) tower(x, 0.097 * side, side === 1 ? 0.167 : 0.204, 0.044);
     }
+    tower(0, -0.016, 0.263, 0.069);
+    box(0, 0.043, 0.11, 0.077, 0.088, 0.016, 0x3f2e36);
+    box(0, 0.036, 0.122, 0.054, 0.073, 0.009, 0x925136);
+    for (let y of [0.02, 0.056]) box(0, y, 0.128, 0.057, 0.006, 0.005, 0xe3ac51);
+    box(0, 0.422, -0.016, 0.006, 0.087, 0.006, 0x613f30);
+    box(0.045, 0.444, -0.016, 0.09, 0.042, 0.006, 0xd61d36);
+    box(0.035, 0.444, -0.012, 0.014, 0.014, 0.004, 0xffd665);
+    this.stone = new THREE.Mesh(
+      mergeGeometries(parts),
+      new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
+    );
+    parts.forEach((g) => g.dispose());
+    this.mesh.add(this.stone);
+    this.shieldMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0x56e4ff,
+        transparent: true,
+        opacity: 0.34,
+        wireframe: true,
+        depthWrite: false,
+      }),
+    );
+    this.mesh.add(this.shieldMesh);
+    this.setShield(false);
+    this.board = makeBoard();
+    this.game.scene.add(this.board);
+    this.mesh.visible = this.board.visible = false;
   }
-
+  show(visible) {
+    this.mesh.visible = this.board.visible = visible;
+    this.board.material.opacity = this.game.mode === 'camera' ? 0.32 : 1;
+  }
+  update() {}
+  setShield(active) {
+    this.shieldMesh.visible = Boolean(active);
+  }
+  updateVisualDamage() {
+    this.stone.material.color.setRGB(
+      1,
+      0.38 + (0.62 * this.health) / 100,
+      0.32 + (0.68 * this.health) / 100,
+    );
+  }
   reset() {
     this.health = this.maxHealth;
     this.setShield(false);
-    if (this.mesh && this.mesh.children[0]) {
-      this.mesh.children[0].material.color.set(0x8b7355);
+    this.updateVisualDamage();
+  }
+}
+
+function makeBoard() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 800;
+  const c = canvas.getContext('2d');
+  const grass = c.createRadialGradient(600, 380, 20, 600, 400, 690);
+  grass.addColorStop(0, '#649966');
+  grass.addColorStop(1, '#17504e');
+  c.fillStyle = grass;
+  c.fillRect(0, 0, 1200, 800);
+  c.fillStyle = '#13243848';
+  for (let i = 0; i < 9; i++) {
+    c.beginPath();
+    c.moveTo(600, 400);
+    c.lineTo(0, 0);
+    c.lineTo(230, 0);
+    c.fill();
+    c.translate(600, 400);
+    c.rotate((2 * Math.PI) / 9);
+    c.translate(-600, -400);
+  }
+  c.fillStyle = '#d3ffb933';
+  for (let i = 0; i < 1100; i++)
+    c.fillRect(Math.random() * 1200, Math.random() * 800, Math.random() * 8 + 1, 4);
+  c.strokeStyle = '#f9d990';
+  c.lineWidth = 7;
+  c.strokeRect(5, 5, 1190, 790);
+  c.lineWidth = 2;
+  c.strokeRect(18, 18, 1164, 764);
+  for (const x of [30, 1170])
+    for (const y of [30, 770]) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(Math.PI / 4);
+      c.fillStyle = '#ffce63';
+      c.fillRect(-12, -12, 24, 24);
+      c.restore();
     }
-  }
-
-  getWorldPosition() {
-    return this.mesh ? this.mesh.position.clone() : new THREE.Vector3();
-  }
-
-  getBounds() {
-    // Return approximate collision bounds
-    return {
-      width: 0.5,
-      height: 0.6,
-      depth: 0.4
-    };
-  }
+  c.strokeStyle = '#ffe2aa80';
+  c.lineWidth = 4;
+  c.setLineDash([15, 11]);
+  c.beginPath();
+  c.arc(600, 400, 217, 0, Math.PI * 2);
+  c.stroke();
+  c.fillStyle = '#1a253d77';
+  c.beginPath();
+  c.ellipse(598, 408, 167, 138, 0, 0, Math.PI * 2);
+  c.fill();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 1),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+  );
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.y = -0.002;
+  plane.renderOrder = -1;
+  return plane;
 }
