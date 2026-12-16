@@ -40,6 +40,7 @@ export class HandTracker {
     this.generation = 0;
     this.lastFrame = 0;
     this.completedFrames = 0;
+    this.nextInference = 0;
     this.lastError = null;
     this.inFlightGeneration = null;
   }
@@ -118,7 +119,14 @@ export class HandTracker {
   }
   update() {
     const now = performance.now();
-    if (!this.tracking || this.busy || now - this.lastFrame < 65 || !this.video || !this.video.videoWidth)
+    if (
+      !this.tracking ||
+      this.busy ||
+      now < this.nextInference ||
+      now - this.lastFrame < 75 ||
+      !this.video ||
+      !this.video.videoWidth
+    )
       return;
     this.lastFrame = now;
     this.busy = true;
@@ -137,6 +145,9 @@ export class HandTracker {
         }
       })
       .finally(() => {
+        // Leave rendering and table tracking a time slice even on a slow GPU.
+        const cost = performance.now() - now;
+        this.nextInference = performance.now() + Math.min(1200, cost > 110 ? 1.8 * cost : cost * 0.45);
         this.inFlightGeneration = null;
         this.busy = false;
       });

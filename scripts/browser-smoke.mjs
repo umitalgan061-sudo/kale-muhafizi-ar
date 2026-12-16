@@ -1,3 +1,4 @@
+import { installTableCamera, testMap } from './table-camera.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -21,10 +22,14 @@ try {
     permissions: ['camera'],
   });
   const page = await context.newPage();
+
   const errors = [];
   const failed = [];
   const external = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => {
+    console.log(e.message);
+    errors.push(e.message);
+  });
   page.on('requestfailed', (r) => {
     if (r.url().includes('/mediapipe-hands/')) failed.push(r.url());
   });
@@ -124,19 +129,33 @@ try {
   await page.locator('#pause-btn').click();
   await page.locator('#game-menu-btn').click();
   await page.waitForFunction(() => window.game.gameState === 'permission');
+  await page.evaluate(installTableCamera);
   await page.locator('#camera-allow-btn').click();
   await page.waitForFunction(
     () => window.game.gameState === 'calibrating' && window.game.arManager.videoElement.videoWidth > 0,
     {},
     { timeout: 30000 },
   );
-  for (const [x, y] of [
-    [0.12, 0.32],
-    [0.85, 0.32],
-    [0.94, 0.78],
-    [0.06, 0.78],
-  ])
-    await page.touchscreen.tap(x * 390, y * 844);
+  const select = async () => {
+    for (const [x, y] of [
+      [0.12, 0.32],
+      [0.85, 0.32],
+      [0.94, 0.78],
+      [0.06, 0.78],
+    ])
+      await page.touchscreen.tap(x * 390, y * 844);
+  };
+  await select();
+  await page.waitForFunction(
+    () =>
+      game.gameState === 'calibrating' &&
+      document.getElementById('calibration-instruction').textContent.includes('düz'),
+    {},
+    { timeout: 60000 },
+  );
+  await page.evaluate(() => (window.testScene = { x: 0, y: 0, angle: 0, scale: 1 }));
+  await page.waitForTimeout(450);
+  await select();
   await page.waitForFunction(
     () => window.game.gameState === 'playing' && window.game.surfaceTracker.isCalibrated,
   );
@@ -171,22 +190,56 @@ try {
       { cause: error },
     );
   }
-  await page.evaluate(() => game.addScore(123));
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.waitForFunction(() => game.gameState === 'paused');
-  await page.locator('#resume-btn').click();
-  await page.waitForFunction(() => game.gameState === 'calibrating');
-  for (const [x, y] of [
-    [0.15, 0.3],
-    [0.85, 0.3],
-    [0.92, 0.76],
-    [0.08, 0.76],
-  ])
-    await page.touchscreen.tap(x * 844, y * 390);
-  await page.waitForFunction(() => game.gameState === 'playing');
+  await page.evaluate(() => {
+    game.addScore(123);
+    window.testScene = { x: 28, y: -83, angle: 0.19, scale: 0.68 };
+  });
+  await page.waitForFunction(
+    () =>
+      game.gameState === 'playing' &&
+      game.surfaceTracker.points[0].y > 0.245 &&
+      game.surfaceTracker.points[0].x > 0.28,
+  );
+  const errorsPx = await page.evaluate(() => {
+    const { x, y, angle, scale } = testScene;
+    return [
+      [0.12, 0.32],
+      [0.85, 0.32],
+      [0.94, 0.78],
+      [0.06, 0.78],
+    ].map(([u, v], i) => {
+      const a = u * 390 - 195,
+        b = v * 844 - 450,
+        p = game.surfaceTracker.points[i];
+      return Math.hypot(
+        p.x * 390 - 195 - x - scale * (a * Math.cos(angle) - b * Math.sin(angle)),
+        p.y * 844 - 450 - y - scale * (b * Math.cos(angle) + a * Math.sin(angle)),
+      );
+    });
+  });
+  assert.ok(Math.max(...errorsPx) < 8, JSON.stringify(errorsPx));
+  console.log('Corner errors (CSS pixels)', errorsPx);
+  await page.evaluate(() => (window.testScene = 'floor'));
+  await page.waitForFunction(() => game.gameState === 'locating');
+  const progress = () =>
+    page.evaluate(() => [game.score, game.currentWave, game.castleHealth, game.enemyManager.spawnTimer]);
+  const frozen = await progress();
+  assert.equal(await page.locator('#canvas-container').isVisible(), false);
+  await page.waitForTimeout(800);
+  assert.deepEqual(await progress(), frozen);
+  await page.evaluate(() => (window.testScene = { x: -18, y: 47, angle: -0.14, scale: 0.9 }));
+  await page.waitForFunction(
+    () => game.gameState === 'playing' && game.surfaceTracker.points[0].x < 0.12,
+  );
   assert.equal(await page.evaluate(() => game.score), 123);
+  assert.equal(await page.locator('#canvas-container').isVisible(), true);
+  await page.locator('#pause-btn').click();
+  await page.locator('#resume-btn').click();
+  await page.waitForFunction(() => game.gameState === 'playing');
   await page.locator('#pause-btn').click();
   await page.locator('#game-menu-btn').click();
+  await page.evaluate(() => window.finishCameraTest());
+  assert.equal(await page.evaluate(() => window.game.tableLock.worker), null);
   assert.equal(await page.evaluate(() => window.game.arManager.stream), null);
   assert.equal(await page.evaluate(() => window.game.handTracker.tracking), false);
   await page.evaluate(
@@ -202,12 +255,25 @@ try {
   assert.match(await page.locator('#camera-status').textContent(), /izin/i);
   await page.locator('#practice-btn').click();
   await page.waitForFunction(() => game.gameState === 'playing');
+  await page.goto('http://127.0.0.1:4173/masa.html');
+  console.log('Map maximum reprojection error (pixels)', await page.evaluate(testMap));
   assert.deepEqual(failed, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
     'AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, camera denial and cleanup',
   );
+} catch (error) {
+  const p = browser?.contexts()[0]?.pages()[0];
+  if (p)
+    console.log(
+      await p.evaluate(() => [
+        document.body.dataset.state,
+        document.getElementById('tracking-message')?.textContent,
+        window.game?.surfaceTracker?.points,
+      ]),
+    );
+  throw error;
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.httpServer.close(resolve));

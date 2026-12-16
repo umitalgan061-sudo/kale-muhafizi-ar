@@ -49,7 +49,14 @@
     </main>
     <dialog id="guide">
       <h2>Nasıl oynanır?</h2>
-      <p><b>Masayı seç.</b> Telefonu sabit tut. Oyun alanının dört köşesine ekrandaki sırayla dokun.</p>
+      <p>
+        <b>Masayı seç.</b> Desenli, düz bir yüzey kullan. İlk köşeye dokunduğunda görüntü donar. Diğer üç
+        köşeyi seçince kamera masayı izlemeye başlar.
+      </p>
+      <p>
+        <b>Masayı bul.</b> Masa görünmezse süre ve saldırılar durur. Masayı tekrar göster. Gerekirse ilk
+        seçtiğin açıya yaklaş.
+      </p>
       <p>
         <b>Yakala ve fırlat.</b> Düşman masaya çıkınca üzerine dokun, kenara doğru hızla sürükleyip bırak.
         Dev’e art arda dokunarak vur.
@@ -59,14 +66,26 @@
         elle hızlıca vur. İki açık el kalkan sağlar.
       </p>
       <p><b>Şok dalgası</b> 25 enerji harcar, masadaki düşmanlara vurur ve 2 saniye kalkan verir.</p>
+      <p>
+        Yüzeyde yeterli desen yoksa
+        <a href="./masa.html" target="_blank" rel="noopener">masa haritasını yazdır</a>.
+      </p>
       <form method="dialog"><button class="primary">Anladım</button></form>
     </dialog>
     <div id="hands" aria-hidden="true"></div>
+    <canvas id="snapshot" hidden></canvas>
+    <section id="tracking-panel">
+      <strong id="tracking-message" role="status"></strong>
+      <div id="tracking-tip">Oyun bekliyor. Masayı ilk seçtiğin açıdan göster.</div>
+      <button id="tracking-back">Menü</button>
+      <button id="tracking-reset">Alanı yeniden seç</button>
+    </section>
     <div id="calibration-marks"></div>
     <section id="calibration-panel">
       <strong id="calibration-instruction"></strong>
-      <div>Telefonu sabit tut. Oyun alanını seç.</div>
-      <button id="calibration-back">Menü</button><button id="calibration-reset">Sıfırla</button>
+      <div id="calibration-tip">Düz, desenli bir yüzey veya baskılı bir kâğıt seç.</div>
+      <a id="print-map" href="./masa.html" target="_blank" rel="noopener">Masa haritası</a
+      ><button id="calibration-back">Menü</button><button id="calibration-reset">Sıfırla</button>
     </section>
     <div id="hud">
       <div>Dalga<b id="wave-display"></b></div>
@@ -99,6 +118,7 @@
     <div id="game-tools">
       <div>
         <b id="control-mode"></b>
+        <div id="lock-status">Masa izleniyor</div>
         <div id="controls-help">Düşmanı kenara sürükleyip bırak.</div>
       </div>
       <button class="primary" id="blast">Şok dalgası</button>

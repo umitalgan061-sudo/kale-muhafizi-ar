@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-// Four user-selected table corners. A projective registration is screen-space,
-// not SLAM; movement of the phone requires recalibration.
+import { tableProjection } from './projection.js';
 export function mapQuad(points, u, v) {
   const [a, b, c, d] = points;
   const dx = b.x - c.x,
@@ -38,6 +37,7 @@ export class SurfaceTracker {
   constructor(game) {
     this.game = game;
     this.tableBounds = { width: 1.5, height: 1 };
+    this.trackedCamera = new THREE.Camera();
     this.tableCenter = new THREE.Vector3();
     this.tableNormal = new THREE.Vector3(0, 1, 0);
     this.points = [];
@@ -56,9 +56,20 @@ export class SurfaceTracker {
     this.applyProjection();
     return true;
   }
+  updatePose(points) {
+    const projection = tableProjection(points, innerWidth, innerHeight);
+    if (!projection) return false;
+    this.points = points;
+    this.game.scene.scale.y = 1;
+    this.trackedCamera.projectionMatrix.copy(projection);
+    this.trackedCamera.projectionMatrixInverse.copy(projection).invert();
+    this.isCalibrated = true;
+    return true;
+  }
   // Warp the camera's projected arena quadrilateral onto the selected screen quad.
   applyProjection() {
     if (!this.isCalibrated) return;
+    if (this.game.mode === 'camera') return this.updatePose(this.points);
     const camera = this.game.camera;
     const canvas = this.game.renderer.domElement;
     const w = parseFloat(canvas.style.width),
@@ -108,11 +119,28 @@ export class SurfaceTracker {
     canvas.style.transform =
       'matrix3d(' + [A, D, 0, G, B, E, 0, H, 0, 0, 1, 0, C, F, 0, 1].join(',') + ')';
   }
-  bodyOffset(enemy) {
-    return (
-      (0.16 * enemy.def.scale * this.heightScale * (this.game.camera.position.z - enemy.position.z)) /
-      this.game.camera.position.y
-    );
+  // Project feet and head into the same plane as a finger or a detected pinch.
+  // The head can be to either side of the feet when walking around the table.
+  hitDistance(enemy, position) {
+    const start = enemy.position;
+    let end;
+    if (this.game.mode === 'camera') {
+      const p = start.clone();
+      p.y += 0.16 * enemy.def.scale;
+      p.project(this.trackedCamera);
+      end = this.screenToTableWorld(((1 + p.x) * innerWidth) / 2, ((1 - p.y) * innerHeight) / 2) ?? start;
+    } else {
+      end = start.clone();
+      end.z -=
+        (0.16 * enemy.def.scale * this.heightScale * (this.game.camera.position.z - start.z)) /
+        this.game.camera.position.y;
+    }
+    const dx = end.x - start.x,
+      dz = end.z - start.z;
+    const x = position.x - start.x,
+      z = position.z - start.z;
+    const t = THREE.MathUtils.clamp((x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    return Math.hypot(x - t * dx, z - t * dz);
   }
   screenToTableWorld(x, y) {
     if (!this.isCalibrated) return null;
