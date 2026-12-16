@@ -155,6 +155,9 @@ try {
   );
   await page.evaluate(() => (window.testScene = { x: 0, y: 0, angle: 0, scale: 1 }));
   await page.waitForTimeout(450);
+  await page.touchscreen.tap(70, 280);
+  await page.locator('#calibration-undo').click();
+  assert.equal(await page.evaluate(() => game.corners.length), 0);
   await select();
   await page.waitForFunction(
     () => window.game.gameState === 'playing' && window.game.surfaceTracker.isCalibrated,
@@ -227,15 +230,35 @@ try {
   assert.equal(await page.locator('#canvas-container').isVisible(), false);
   await page.waitForTimeout(800);
   assert.deepEqual(await progress(), frozen);
+  // Find the same surface from a crop after losing all visual contact.
+  await page.evaluate(() => (window.testScene = { x: 0, y: 0, angle: 0, scale: 2.2 }));
+  await page.waitForFunction(
+    () => game.gameState === 'playing' && game.surfaceTracker.points[0].x < -0.15,
+  );
+  await page.waitForSelector('#overview');
+  await page.evaluate(() => (window.testScene = { x: 235, y: 0, angle: 0, scale: 2.2 }));
+  await page.waitForFunction(() => game.gameState === 'framing');
+  await page.waitForSelector('#frame-guide');
+  const edge = await progress();
+  await page.waitForTimeout(350);
+  assert.deepEqual(await progress(), edge);
   await page.evaluate(() => (window.testScene = { x: -18, y: 47, angle: -0.14, scale: 0.9 }));
   await page.waitForFunction(
-    () => game.gameState === 'playing' && game.surfaceTracker.points[0].x < 0.12,
+    () =>
+      game.gameState === 'playing' &&
+      game.surfaceTracker.points[0].x > 0 &&
+      game.surfaceTracker.points[0].x < 0.12,
   );
   assert.equal(await page.evaluate(() => game.score), 123);
   assert.equal(await page.locator('#canvas-container').isVisible(), true);
   await page.locator('#pause-btn').click();
   await page.locator('#resume-btn').click();
   await page.waitForFunction(() => game.gameState === 'playing');
+  await page.locator('#pause-btn').click();
+  await page.locator('#overview-toggle').click();
+  assert.equal(await page.locator('#overview-toggle').getAttribute('aria-pressed'), 'false');
+  await page.locator('#pause-practice').click();
+  assert.deepEqual(await page.evaluate(() => [game.mode, game.score]), ['practice', 123]);
   await page.locator('#pause-btn').click();
   await page.locator('#game-menu-btn').click();
   await page.evaluate(() => window.finishCameraTest());
@@ -261,7 +284,7 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    'AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, camera denial and cleanup',
+    'AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
   );
 } catch (error) {
   const p = browser?.contexts()[0]?.pages()[0];

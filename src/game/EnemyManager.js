@@ -22,7 +22,10 @@ export class Enemy {
     this.damage = this.def.damage;
     this.thrownTime = 0;
     this.radius = this.kind === 'boss' ? 0.11 : 0.07;
-    this.mesh = this.createMesh();
+    this.model = this.createMesh();
+    this.mesh = new THREE.Group();
+    this.mesh.add(this.model);
+    this.mesh.matrixAutoUpdate = false;
     this.mesh.position.copy(position);
     game.scene.add(this.mesh);
     game.physicsWorld.addBody(this);
@@ -166,24 +169,31 @@ export class Enemy {
       this.rigid.setLinvel({ x: (-p.x / dist) * speed, y: v.y, z: (-p.z / dist) * speed }, true);
     }
   }
+  placeModel() {
+    this.mesh.position.copy(this.position);
+    if (this.game.mode === 'camera') this.mesh.matrix.copy(this.game.surfaceTracker.modelCorrection);
+    else this.mesh.matrix.identity();
+    this.mesh.matrix.setPosition(this.position);
+    this.mesh.matrixWorldNeedsUpdate = true;
+  }
   update(dt) {
     if (this.isDead || !this.rigid) return;
     const p = this.rigid.translation();
     this.position.set(p.x, p.y - this.radius, p.z);
-    this.mesh.position.copy(this.position);
+    this.placeModel();
     if (p.y < -0.45 || Math.abs(p.x) > 2 || Math.abs(p.z) > 2) {
       this.die();
       return;
     }
     if (this.state === 'walking' || this.state === 'attacking' || this.state === 'climbing') {
-      this.mesh.rotation.set(0, Math.atan2(-p.x, -p.z), 0);
+      this.model.rotation.set(0, Math.atan2(-p.x, -p.z), 0);
       this.phase += dt * (this.state === 'attacking' ? 9 : 13);
       this.legs.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI) * 0.72));
       this.arms.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI + Math.PI) * 0.65));
     } else if (this.state === 'thrown') {
-      this.mesh.rotation.x += dt * 8;
-      this.mesh.rotation.z += dt * 5;
-    } else this.mesh.rotation.set(0, 0, 0);
+      this.model.rotation.x += dt * 8;
+      this.model.rotation.z += dt * 5;
+    } else this.model.rotation.set(0, 0, 0);
   }
   grab(id, pos) {
     if (this.isDead || this.holder || this.state === 'climbing' || !this.def.grabbable) return false;

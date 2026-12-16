@@ -61,6 +61,10 @@ export class VFXManager {
 
   /** Brief castle shake on impact; strongest hit wins. */
   shakeCastle(strength = .012, duration = .28) {
+    if (this.game.mode === 'camera') {
+      this.game.castle.flash();
+      return;
+    }
     this.shake = Math.max(this.shake, duration);
     this.shakeStrength = Math.max(this.shakeStrength, strength);
   }

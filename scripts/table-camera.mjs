@@ -88,7 +88,7 @@ export async function testMap() {
     });
   await send({ runtime: new URL('opencv-4.12.js', location.href).href });
   const summary = [];
-  for (const [i, [scale, angle, tilt]] of [
+  for (const [i, [scale, angle, tilt, pan = 0, occluded = false]] of [
     [1, 0, 0.12],
     [0.9, 5, 0.2],
     [0, 0, 0],
@@ -101,11 +101,25 @@ export async function testMap() {
     [1, 0, 0.3],
     [0, 0, 0],
     [1, 0, 0.12],
+    ...[1.12, 1.3, 1.5, 1.7, 1.9, 2.1, 2.35, 2.6, 2.9, 3.2, 3.6, 4, 4.5].map((n) => [n, 0, 0.12]),
+    [0, 0, 0],
+    [3, 0, 0.12],
+    [3, 0, 0.12, 0, true],
+    [0, 0, 0],
+    [2.5, 7, 0.15, 0, true],
+    [0, 0, 0],
+    [2.5, 7, 0.15],
+    [1.6, 6, 0.12, 150],
+    [2.5, 0, 0.12, 310],
+    [2.5, 0, 0.12, 420],
+    [2.5, 0, 0.12, 510],
+    [0, 0, 0],
+    [1, 0, 0.12],
   ].entries()) {
     c.fillStyle = '#bbb';
     c.fillRect(0, 0, 640, 480);
     c.save();
-    c.translate(320, 240);
+    c.translate(320 + pan, 240);
     c.rotate((angle * Math.PI) / 180);
     c.scale(scale, scale);
     projection.clearRect(0, 0, 680, 290);
@@ -127,6 +141,13 @@ export async function testMap() {
     }
     c.drawImage(paper, -340, -145);
     c.restore();
+    if (occluded) {
+      // Partial hand occlusion plus an exposure change at close range.
+      c.fillStyle = 'rgba(0,0,0,.18)';
+      c.fillRect(0, 0, 640, 480);
+      c.fillStyle = '#bf845c';
+      c.fillRect(190, 210, 230, 270);
+    }
     const points =
       i === 0
         ? [
@@ -143,7 +164,8 @@ export async function testMap() {
       points,
     });
     const expected = i === 0 ? 'registered' : scale ? 'pose' : 'lost';
-    if (result.type !== expected) throw Error(JSON.stringify({ scale, angle, tilt, expected, result }));
+    if (result.type !== expected)
+      throw Error(JSON.stringify({ scale, angle, tilt, pan, occluded, expected, result }));
     if (result.points) {
       const r = (angle * Math.PI) / 180;
       const error = Math.max(
@@ -151,12 +173,12 @@ export async function testMap() {
           const x = (k === 0 || k === 3 ? -255 : 255) * (k < 2 ? 1 - tilt : 1 + tilt);
           const y = k < 2 ? -145 : 145;
           return Math.hypot(
-            640 * p.x - 320 - scale * (x * Math.cos(r) - y * Math.sin(r)),
+            640 * p.x - 320 - pan - scale * (x * Math.cos(r) - y * Math.sin(r)),
             480 * p.y - 240 - scale * (x * Math.sin(r) + y * Math.cos(r)),
           );
         }),
       );
-      if (error > 9) throw Error(JSON.stringify({ scale, angle, tilt, error }));
+      if (error > 9) throw Error(JSON.stringify({ scale, angle, tilt, pan, occluded, error }));
       summary.push(error);
     }
   }

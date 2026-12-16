@@ -1,3 +1,4 @@
+import { inFrame } from '../ui/TableGuide.js';
 const el = (id) => document.getElementById(id);
 const TIMEOUT = 950;
 
@@ -122,19 +123,25 @@ export class TableLock {
       el('tracking-message').textContent = 'Masayı kamerada tut.';
       return;
     }
-    if (!this.active || !['playing', 'locating'].includes(g.gameState) || document.hidden) return;
+    if (!this.active || !['playing', 'framing', 'locating'].includes(g.gameState) || document.hidden)
+      return;
     if (
       data.type !== 'pose' ||
       performance.now() - this.lastSent > TIMEOUT ||
-      !g.surfaceTracker.updatePose(data.points)
+      !g.surfaceTracker.updatePose(data.points, this.streak > 0)
     ) {
       this.streak = 0;
-      if (g.gameState === 'playing') g.lockLost();
+      if (g.gameState !== 'locating') g.lockLost();
       else el('tracking-message').textContent = 'Aynı masayı yeniden kadraja al.';
       return;
     }
     this.confirmed = performance.now();
-    if (++this.streak >= 2 && g.gameState === 'locating') g.lockFound();
+    this.streak++;
+    if (!inFrame(g.surfaceTracker.trackingCenter, g.gameState === 'framing')) {
+      if (g.gameState === 'locating' && (!g.restoring || this.streak < 2))
+        el('tracking-message').textContent = 'Masa bulundu. Merkezi kadraja al.';
+      else g.guideToCastle();
+    } else if (this.streak >= 2 && g.gameState !== 'playing') g.lockFound();
   }
   reacquire() {
     this.streak = 0;
@@ -153,7 +160,7 @@ export class TableLock {
     const g = this.game,
       video = g.arManager.videoElement;
     if (
-      g.gameState === 'playing' &&
+      g.gameState !== 'locating' &&
       (now - this.confirmed > TIMEOUT || video.paused || video.readyState < 2)
     ) {
       this.reacquire();
@@ -161,7 +168,7 @@ export class TableLock {
     }
     if (
       this.busy ||
-      now - this.lastSent < (g.gameState === 'playing' ? 45 : 105) ||
+      now - this.lastSent < (g.gameState === 'locating' ? 105 : 45) ||
       video.paused ||
       video.currentTime === this.lastTime
     )

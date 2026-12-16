@@ -9,6 +9,7 @@ export class Castle {
   }
   async init() {
     this.mesh = new THREE.Group();
+    this.mesh.matrixAutoUpdate = false;
     this.game.scene.add(this.mesh);
     const parts = [];
     const part = (geometry, color, x, y, z, angle = 0) => {
@@ -66,6 +67,7 @@ export class Castle {
     );
     parts.forEach((g) => g.dispose());
     this.mesh.add(this.stone);
+    this.mesh.add(makeContactShadow());
     this.shieldMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.32, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshBasicMaterial({
@@ -86,7 +88,16 @@ export class Castle {
     this.mesh.visible = this.board.visible = visible;
     this.board.material.opacity = this.game.mode === 'camera' ? 0.32 : 1;
   }
-  update() {}
+  update(dt) {
+    if (this.game.mode === 'camera') {
+      this.mesh.matrix.copy(this.game.surfaceTracker.modelCorrection);
+      this.mesh.matrixWorldNeedsUpdate = true;
+    } else this.mesh.updateMatrix();
+    this.stone.material.emissive.multiplyScalar(Math.exp(-dt * 12));
+  }
+  flash() {
+    this.stone.material.emissive.setHex(0xd84616);
+  }
   setShield(active) {
     this.shieldMesh.visible = Boolean(active);
   }
@@ -100,8 +111,40 @@ export class Castle {
   reset() {
     this.health = this.maxHealth;
     this.setShield(false);
+    this.stone.material.emissive.setHex(0);
+    this.mesh.matrix.identity();
     this.updateVisualDamage();
   }
+}
+
+// A soft contact shadow follows the rigid base, even on a non-3:2 tabletop.
+// Bake once so this does not require real-time shadow maps on phones.
+function makeContactShadow() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 204;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#110e19';
+  c.shadowColor = '#110e19';
+  c.shadowBlur = 18;
+  c.fillRect(53, 50, 150, 104);
+  for (const x of [56, 200])
+    for (const y of [54, 150]) {
+      c.beginPath();
+      c.arc(x, y, 23, 0, Math.PI * 2);
+      c.fill();
+    }
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.512, 0.408),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      opacity: 0.49,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  return shadow;
 }
 
 function makeBoard() {
@@ -148,10 +191,6 @@ function makeBoard() {
   c.beginPath();
   c.arc(600, 400, 217, 0, Math.PI * 2);
   c.stroke();
-  c.fillStyle = '#1a253d77';
-  c.beginPath();
-  c.ellipse(598, 408, 167, 138, 0, 0, Math.PI * 2);
-  c.fill();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const plane = new THREE.Mesh(
@@ -159,7 +198,7 @@ function makeBoard() {
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
   );
   plane.rotation.x = -Math.PI / 2;
-  plane.position.y = -0.002;
+  plane.position.y = 0;
   plane.renderOrder = -1;
   return plane;
 }

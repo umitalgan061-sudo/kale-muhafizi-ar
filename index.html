@@ -58,6 +58,10 @@
         seçtiğin açıya yaklaş.
       </p>
       <p>
+        <b>Yakın çekim.</b> Masanın bir kısmı görünürken mini haritadaki açık yeşil alan kameranın
+        görüşünü, kırmızı noktalar düşmanları gösterir. Kale kadrajdan çıkarsa oku izle.
+      </p>
+      <p>
         <b>Yakala ve fırlat.</b> Düşman masaya çıkınca üzerine dokun, kenara doğru hızla sürükleyip bırak.
         Dev’e art arda dokunarak vur.
       </p>
@@ -79,13 +83,47 @@
       <div id="tracking-tip">Oyun bekliyor. Masayı ilk seçtiğin açıdan göster.</div>
       <button id="tracking-back">Menü</button>
       <button id="tracking-reset">Alanı yeniden seç</button>
+      <button id="keep-playing" class="link">Kamerasız devam et</button>
     </section>
+    <canvas
+      hidden
+      id="overview"
+      width="240"
+      height="166"
+      aria-label="Mini harita. Açık yeşil alan kamera görüşünü, kırmızı noktalar düşmanları gösterir."
+    ></canvas>
+    <div id="frame-guide">
+      <svg id="castle-direction" viewBox="0 0 32 32" aria-hidden="true">
+        <path
+          d="M3 16H28M17 5L28 16L17 27"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div><strong>Kale bu yönde</strong><small>Oyun bekliyor</small></div>
+      <button id="frame-pause">Menü</button>
+    </div>
+    <svg id="corner-preview" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <polyline
+        id="corner-lines"
+        points=""
+        fill="none"
+        stroke="#ffcf79"
+        stroke-width="3"
+        stroke-dasharray="6 4"
+        vector-effect="non-scaling-stroke"
+      />
+    </svg>
     <div id="calibration-marks"></div>
     <section id="calibration-panel">
       <strong id="calibration-instruction"></strong>
       <div id="calibration-tip">Düz, desenli bir yüzey veya baskılı bir kâğıt seç.</div>
       <a id="print-map" href="./masa.html" target="_blank" rel="noopener">Masa haritası</a
-      ><button id="calibration-back">Menü</button><button id="calibration-reset">Sıfırla</button>
+      ><button id="calibration-back">Menü</button><button id="calibration-undo" disabled>Geri al</button
+      ><button id="calibration-reset">Sıfırla</button>
     </section>
     <div id="hud">
       <div>Dalga<b id="wave-display"></b></div>
@@ -131,6 +169,8 @@
         <p>Masaya çıkan düşmanı yakala ve dışarı fırlat. Dev’e dokunarak vur.</p>
         <button class="primary" id="resume-btn">Devam et</button>
         <button id="recalibrate-btn">Masayı yeniden seç</button>
+        <button id="overview-toggle" aria-pressed="true">Mini harita açık</button>
+        <button id="pause-practice">Kamerasız devam et</button>
         <button id="mute-btn">Ses açık</button>
         <button id="game-menu-btn" class="link">Oyunu bitir ve menüye dön</button>
       </section>
