@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { tableProjection } from './projection.js';
+import { tablePose, stabilize } from './projection.js';
 export function mapQuad(points, u, v) {
   const [a, b, c, d] = points;
   const dx = b.x - c.x,
@@ -38,6 +38,7 @@ export class SurfaceTracker {
     this.game = game;
     this.tableBounds = { width: 1.5, height: 1 };
     this.trackedCamera = new THREE.Camera();
+    this.modelCorrection = new THREE.Matrix4();
     this.tableCenter = new THREE.Vector3();
     this.tableNormal = new THREE.Vector3(0, 1, 0);
     this.points = [];
@@ -47,6 +48,8 @@ export class SurfaceTracker {
   reset() {
     this.points = [];
     this.isCalibrated = false;
+    this.modelCorrection.identity();
+    this.trackingCenter = null;
     this.game.renderer.domElement.style.transform = '';
   }
   calibrate(points, manual = true) {
@@ -56,13 +59,17 @@ export class SurfaceTracker {
     this.applyProjection();
     return true;
   }
-  updatePose(points) {
-    const projection = tableProjection(points, innerWidth, innerHeight);
-    if (!projection) return false;
+  updatePose(raw, continuous = false) {
+    const points = stabilize(continuous ? this.points : null, raw, innerWidth, innerHeight);
+    const pose = tablePose(points, innerWidth, innerHeight);
+    if (!pose) return false;
+    this.tableNormal.copy(pose.normal);
+    this.modelCorrection.copy(pose.correction);
     this.points = points;
+    this.trackingCenter = mapQuad(points, 0.5, 0.5);
     this.game.scene.scale.y = 1;
-    this.trackedCamera.projectionMatrix.copy(projection);
-    this.trackedCamera.projectionMatrixInverse.copy(projection).invert();
+    this.trackedCamera.projectionMatrix.copy(pose.projection);
+    this.trackedCamera.projectionMatrixInverse.copy(pose.projection).invert();
     this.isCalibrated = true;
     return true;
   }
@@ -144,6 +151,23 @@ export class SurfaceTracker {
   }
   screenToTableWorld(x, y) {
     if (!this.isCalibrated) return null;
+    if (this.game.mode === 'camera') {
+      const m = this.trackedCamera.projectionMatrix.elements;
+      const u = (2 * x) / innerWidth - 1,
+        v = 1 - (2 * y) / innerHeight;
+      const a = m[0] - u * m[3],
+        b = m[8] - u * m[11],
+        c = u * m[15] - m[12];
+      const d = m[1] - v * m[3],
+        e = m[9] - v * m[11],
+        f = v * m[15] - m[13];
+      const det = a * e - b * d;
+      if (!Number.isFinite(det) || Math.abs(det) < 1e-9) return null;
+      const px = (c * e - b * f) / det,
+        pz = (a * f - c * d) / det;
+      if (Math.abs(px) > 1.125 || Math.abs(pz) > 0.75 || m[3] * px + m[11] * pz + m[15] <= 0) return null;
+      return new THREE.Vector3(px, 0, pz);
+    }
     // Invert the same mapping by Newton iteration on the calibrated quad.
     const target = { x: x / innerWidth, y: y / innerHeight };
     let u = 0.5,

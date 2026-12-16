@@ -702,3 +702,80 @@ a {
   font-size: 12px;
   padding: 7px 4px;
 }
+#overview,
+#frame-guide,
+#corner-preview {
+  display: none;
+}
+.anchored #overview:not([hidden]) {
+  display: block;
+  position: fixed;
+  left: max(10px, env(safe-area-inset-left));
+  top: calc(max(10px, env(safe-area-inset-top)) + 110px);
+  width: clamp(88px, 24vw, 128px);
+  background: #0d1d32d9;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 2;
+}
+[data-state='calibrating'] #corner-preview {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+[data-state='framing'] #canvas-container {
+  display: block !important;
+}
+[data-state='framing'] #frame-guide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  background: var(--navy);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  white-space: nowrap;
+  z-index: 3;
+}
+#frame-guide small {
+  display: block;
+  position: static;
+  color: #c6e6fa;
+  margin-top: 3px;
+}
+#castle-direction {
+  width: 32px;
+  height: 32px;
+  color: var(--gold);
+}
+#tracking-panel .link {
+  display: block;
+  margin: 4px auto 0;
+  min-height: 36px;
+}
+#calibration-panel button {
+  padding: 6px 10px;
+}
+@media (max-width: 380px) {
+  #print-map {
+    padding: 4px 1px;
+  }
+  #calibration-panel button {
+    padding: 6px 7px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 500px) {
+  .anchored #overview:not([hidden]) {
+    width: 88px;
+    top: 82px;
+  }
+}

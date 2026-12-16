@@ -60,29 +60,88 @@ function spread(pts, quad, ratio) {
   const span = (a, k) => Math.max(...a.map((p) => p[k])) - Math.min(...a.map((p) => p[k]));
   return [0, 1].every((k) => span(pts, k) > span(quad, k) * ratio);
 }
+// Require a real two-dimensional patch of support. Bounding box tests alone
+// accept diagonal lines and reject good matches when only a small crop is visible.
+function area(pts) {
+  let x = 0,
+    y = 0,
+    xx = 0,
+    xy = 0,
+    yy = 0;
+  for (const [u, v] of pts) {
+    x += u;
+    y += v;
+    xx += u * u;
+    xy += u * v;
+    yy += v * v;
+  }
+  const n = pts.length;
+  return Math.sqrt(Math.max(0, (xx - (x * x) / n) * (yy - (y * y) / n) - (xy - (x * y) / n) ** 2)) / n;
+}
 function valid(quad, frame) {
-  // Reject flipped, collapsed, distant or grossly extrapolated homographies.
   const w = frame.cols,
     h = frame.rows;
-  if (!quad.every(([x, y]) => x >= -w && x <= 2 * w && y >= -h && y <= 2 * h)) return false;
+  if (
+    !quad.every(
+      ([x, y]) => Number.isFinite(x + y) && Math.abs(x / w - 0.5) < 6 && Math.abs(y / h - 0.5) < 6,
+    )
+  )
+    return false;
   const turns = quad.map(([x, y], i) => {
     const [a, b] = quad[(i + 1) % 4],
       [c, d] = quad[(i + 2) % 4];
     return (a - x) * (d - y) - (b - y) * (c - x);
   });
-  return Math.min(...turns) > w * h * 0.012 && Math.max(...turns) < Math.min(...turns) * 7;
+  return Math.min(...turns) > w * h * 0.012 && Math.max(...turns) < Math.min(...turns) * 8;
 }
-function fit(from, to, quad, threshold = 2.5) {
+function fit(from, to, frame, threshold = 2.5, ratio = 0.4) {
   if (from.length < 10) return null;
   return scope((own) => {
     const mask = own(new cv.Mat());
     const m = own(cv.findHomography(own(xy(from)), own(xy(to)), cv.RANSAC, threshold, mask));
     if (m.empty()) return null;
-    const inliers = from.filter((_, i) => mask.data[i]);
-    if (inliers.length < 10 || inliers.length < from.length * 0.4 || !spread(inliers, quad, 0.32))
+    const flags = mask.data;
+    const inliers = to.filter((_, i) => flags[i]);
+    if (
+      inliers.length < 10 ||
+      inliers.length < from.length * ratio ||
+      area(inliers) < frame.rows * frame.cols * 0.0014 ||
+      area(from.filter((_, i) => flags[i])) < 40
+    )
       return null;
     return Array.from(m.data64F);
   });
+}
+function visible(h, pts, gray, margin) {
+  const result = [];
+  for (const p of pts) {
+    const [x, y] = project(h, p);
+    if (x > margin && y > margin && x < gray.cols - margin && y < gray.rows - margin) result.push(p);
+  }
+  return result;
+}
+// Distribute the reference across the table instead of concentrating all
+// points around a single high-contrast mark. Keep a bounded set for each frame.
+function distribute(pts, box, limit) {
+  const xs = box.map((p) => p[0]),
+    ys = box.map((p) => p[1]);
+  const l = Math.min(...xs),
+    t = Math.min(...ys);
+  const dx = (Math.max(...xs) - l) / 8,
+    dy = (Math.max(...ys) - t) / 8;
+  const bins = Array.from({ length: 64 }, () => []);
+  for (const p of pts) {
+    const i = Math.min(7, Math.floor((p[0] - l) / dx)),
+      j = Math.min(7, Math.floor((p[1] - t) / dy));
+    bins[8 * j + i]?.push(p);
+  }
+  const out = [];
+  while (out.length < limit) {
+    const before = out.length;
+    for (const bin of bins) if (bin.length && out.length < limit) out.push(bin.shift());
+    if (out.length === before) break;
+  }
+  return out;
 }
 function flow(a, b, points, levels) {
   return scope((own) => {
@@ -121,6 +180,29 @@ function agrees(a, b, p, q) {
   const n = 121;
   return ab - (sa * sb) / n > 0.65 * Math.sqrt(Math.max(0, (aa - (sa * sa) / n) * (bb - (sb * sb) / n)));
 }
+// Auto-exposure can change when a hand enters the frame. Use the median
+// patch offset so a partial occlusion cannot set the brightness for the table.
+function matchExposure(a, b, points) {
+  const left = a.data,
+    right = b.data,
+    w = a.cols;
+  const offsets = [];
+  for (const [x, y] of points) {
+    const u = Math.round(x),
+      v = Math.round(y);
+    if (u < 3 || v < 3 || u >= w - 3 || v >= a.rows - 3) continue;
+    let diff = 0;
+    for (let j = -3; j <= 3; j += 2)
+      for (let i = -3; i <= 3; i += 2) {
+        const pos = (v + j) * w + u + i;
+        diff += left[pos] - right[pos];
+      }
+    offsets.push(diff / 16);
+  }
+  offsets.sort((x, y) => x - y);
+  const offset = offsets[Math.floor(offsets.length / 2)];
+  if (Math.abs(offset) > 6) b.convertTo(b, -1, 1, Math.max(-60, Math.min(60, offset)));
+}
 function describe(gray, mask) {
   return scope((own) => {
     const orb = own(new cv.ORB());
@@ -148,13 +230,18 @@ class Table {
       const kernel = own(cv.Mat.ones(13, 13, cv.CV_8UC1));
       cv.erode(mask, mask, kernel);
       const features = own(new cv.Mat());
-      cv.goodFeaturesToTrack(gray, features, 150, 0.012, 7, mask);
+      cv.goodFeaturesToTrack(gray, features, 1050, 0.007, 4, mask);
       this.orb = describe(gray, mask);
-      return Array.from({ length: features.rows }, (_, i) => at(features, i));
+      return distribute(
+        Array.from({ length: features.rows }, (_, i) => at(features, i)),
+        quad,
+        820,
+      );
     });
     this.usable =
       this.features.length >= 22 && spread(this.features, quad, 0.48) && this.orb.points.length >= 18;
-    if (this.usable) this.remember(gray, this.features, this.features);
+    const seeds = this.features.slice(0, 155);
+    if (this.usable) this.remember(gray, seeds, seeds);
   }
   remember(gray, from, to) {
     this.previous?.delete();
@@ -179,11 +266,23 @@ class Table {
         to.push(p);
       }
     });
-    return fit(from, to, this.quad);
+    return fit(from, to, gray);
   }
-  recognize(gray) {
+  recognize(gray, scale = 1) {
     return scope((own) => {
-      const view = describe(gray);
+      let input = gray;
+      if (scale !== 1) {
+        input = own(new cv.Mat());
+        cv.resize(
+          gray,
+          input,
+          new cv.Size(Math.round(gray.cols * scale), Math.round(gray.rows * scale)),
+          0,
+          0,
+          cv.INTER_AREA,
+        );
+      }
+      const view = describe(input);
       own(view.descriptors);
       if (view.points.length < 12) return null;
       const matcher = own(new cv.BFMatcher(cv.NORM_HAMMING, false));
@@ -199,10 +298,11 @@ class Table {
         if (best.distance > 60 || best.distance >= 0.79 * pair.get(1).distance || used.has(best.trainIdx))
           continue;
         from.push(this.orb.points[best.queryIdx]);
-        to.push(view.points[best.trainIdx]);
+        const [x, y] = view.points[best.trainIdx];
+        to.push([((x + 0.5) * gray.cols) / input.cols - 0.5, ((y + 0.5) * gray.rows) / input.rows - 0.5]);
         used.add(best.trainIdx);
       }
-      return fit(from, to, this.quad, 3);
+      return fit(from, to, gray, 3 / scale, 0.28);
     });
   }
   verify(gray, h) {
@@ -225,10 +325,13 @@ class Table {
         new cv.Size(r.cols, r.rows),
         cv.INTER_LINEAR | cv.WARP_INVERSE_MAP,
       );
-      const refined = flow(r, rectified, this.features, 1);
+      const candidates = visible(h, this.features, gray, 8).slice(0, 165);
+      if (candidates.length < 14) return null;
+      matchExposure(r, rectified, candidates);
+      const refined = flow(r, rectified, candidates, 1);
       const from = [],
         to = [];
-      this.features.forEach((p, i) => {
+      candidates.forEach((p, i) => {
         const q = refined[i];
         if (!q || distance(p, q) > 8 || !agrees(r, rectified, p, q)) return;
         const t = project(h, q);
@@ -236,25 +339,39 @@ class Table {
         from.push(p);
         to.push(t);
       });
-      if (from.length < Math.max(12, this.features.length * 0.21)) return null;
-      const corrected = fit(from, to, this.quad, 1.9);
+      if (from.length < Math.max(12, candidates.length * 0.24)) return null;
+      const corrected = fit(from, to, gray, 2.4, 0.62);
       if (!corrected) return null;
       const quad = this.quad.map((p) => project(corrected, p));
       if (!valid(quad, gray)) return null;
-      const center = project(corrected, this.center());
-      if (center[0] < 0 || center[0] > gray.cols || center[1] < 0 || center[1] > gray.rows) return null;
-      this.remember(gray, from, to);
+      // Keep only geometrically consistent seeds; offscreen corners are allowed.
+      const kept = from.filter((p, i) => distance(project(corrected, p), to[i]) < 2.4);
+      if (kept.length < 12 || area(kept) < 75) return null;
+      this.remember(
+        gray,
+        kept,
+        kept.map((p) => project(corrected, p)),
+      );
+      this.lastTransform = corrected;
       return quad;
     });
   }
-  center() {
-    return [0, 1].map((i) => this.quad.reduce((sum, p) => sum + p[i] / 4, 0));
-  }
   track(gray) {
-    const pose = this.verify(gray, this.predict(gray)) || this.verify(gray, this.recognize(gray));
+    let pose = this.verify(gray, this.predict(gray));
+    // A rapid exposure change can break optical flow on a stationary phone.
+    // Never reuse the old pose without a fresh match to the original pixels.
+    if (!pose && this.previous && this.lastTransform) pose = this.verify(gray, this.lastTransform);
+    if (!pose) {
+      for (const scale of this.near ? [0.48, 1, 0.3] : [1, 0.48, 0.3]) {
+        pose = this.verify(gray, this.recognize(gray, scale));
+        if (pose) break;
+      }
+    }
     if (!pose) {
       this.previous?.delete();
       this.previous = null;
+    } else {
+      this.near = area(pose) > area(this.quad) * 3;
     }
     return pose;
   }

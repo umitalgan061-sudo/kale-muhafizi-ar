@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GameEngine } from './engine/GameEngine.js';
+import { TableGuide } from './ui/TableGuide.js';
 import { TableLock } from './ar/TableLock.js';
 import { ARManager } from './ar/ARManager.js';
 import { HandTracker } from './ar/HandTracker.js';
@@ -30,7 +31,10 @@ export class KaleMuhafiziAR {
   }
   set gameState(value) {
     this.state = value;
-    document.body.classList.toggle('anchored', this.mode === 'camera' && value === 'playing');
+    document.body.classList.toggle(
+      'anchored',
+      this.mode === 'camera' && ['playing', 'framing'].includes(value),
+    );
     document.body.dataset.state = value;
   }
   get gameState() {
@@ -66,6 +70,7 @@ export class KaleMuhafiziAR {
         await this[key].init();
       }
       this.tableLock = new TableLock(this);
+      this.tableGuide = new TableGuide(this);
       this.handTracker = new HandTracker(this);
       this.setupEvents();
       this.uiManager.updateBest(this.best);
@@ -98,6 +103,22 @@ export class KaleMuhafiziAR {
     bind('restart-btn', () => this.startGame());
     bind('menu-btn', () => this.returnToMenu());
     bind('game-menu-btn', () => this.returnToMenu());
+    bind('frame-pause', () => this.pause());
+    bind('overview-toggle', () => {
+      const guide = this.tableGuide;
+      guide.enabled = !guide.enabled;
+      el('overview-toggle').textContent = guide.enabled ? 'Mini harita açık' : 'Mini harita kapalı';
+      el('overview-toggle').setAttribute('aria-pressed', String(guide.enabled));
+    });
+    bind('calibration-undo', () => {
+      if (!this.corners.length) return;
+      this.corners.pop();
+      if (!this.corners.length) return this.beginCalibration(this.restoring);
+      el('calibration-marks').lastElementChild.remove();
+      this.showCorners();
+    });
+    bind('keep-playing', () => this.continueWithoutCamera());
+    bind('pause-practice', () => this.continueWithoutCamera());
     bind('tracking-back', () => this.returnToMenu());
     bind('tracking-reset', () => this.beginCalibration(this.restoring));
     bind('calibration-reset', () => this.beginCalibration(this.restoring));
@@ -135,7 +156,7 @@ export class KaleMuhafiziAR {
       'keydown',
       (e) => {
         if (e.key === 'Escape') {
-          if (this.gameState === 'playing') this.pause();
+          if (['playing', 'framing'].includes(this.gameState)) this.pause();
           else if (this.gameState === 'paused') this.resume();
         }
       },
@@ -248,6 +269,20 @@ export class KaleMuhafiziAR {
     this.practiceSurface();
     this.startGame();
   }
+  continueWithoutCamera() {
+    if (!this.restoring) return this.practice();
+    ++this.generation;
+    this.mode = 'practice';
+    this.tableLock.dispose();
+    this.arManager.stop();
+    this.handTracker.stopTracking();
+    this.surfaceTracker.reset();
+    this.sizeCanvas();
+    document.body.classList.add('practice');
+    this.practiceSurface();
+    this.castle.show(true);
+    this.resume();
+  }
   practiceSurface() {
     const width = Math.min(
       innerWidth * 0.92,
@@ -276,11 +311,27 @@ export class KaleMuhafiziAR {
     this.handTracker.stopTracking();
     this.surfaceTracker.reset();
     this.corners = [];
+    el('calibration-undo').disabled = true;
+    el('corner-lines').setAttribute('points', '');
+    el('keep-playing').textContent = restore ? 'Kamerasız devam et' : 'Kamerasız oyna';
+    el('tracking-tip').textContent = 'Oyun bekliyor. Yüzeyin desenli bir bölümünü göster.';
     el('calibration-marks').replaceChildren();
     el('calibration-instruction').textContent = '1/4 · Uzak sol köşeye dokun';
     this.tableLock.begin();
   }
+  showCorners() {
+    const n = this.corners.length;
+    el('calibration-undo').disabled = !n;
+    el('corner-lines').setAttribute(
+      'points',
+      this.corners.map((p) => [p.x * 100, p.y * 100].join(',')).join(' '),
+    );
+    el('calibration-instruction').textContent = n + 1 + '/4 · ' + corners[n] + ' köşeye dokun';
+  }
   selectCorner(x, y) {
+    const previous = this.corners.at(-1);
+    if (previous && Math.hypot((previous.x - x) * innerWidth, (previous.y - y) * innerHeight) < 24)
+      return;
     if (!this.corners.length) {
       if (!this.tableLock.freeze()) return;
       el('calibration-tip').textContent = 'Görüntü donduruldu. Diğer köşeleri seç.';
@@ -293,7 +344,7 @@ export class KaleMuhafiziAR {
     el('calibration-marks').append(mark);
     const count = this.corners.length;
     if (count < 4) {
-      el('calibration-instruction').textContent = count + 1 + '/4 · ' + corners[count] + ' köşeye dokun';
+      this.showCorners();
       return;
     }
     if (!validQuad(this.corners)) {
@@ -303,6 +354,15 @@ export class KaleMuhafiziAR {
     }
     el('calibration-marks').replaceChildren();
     this.tableLock.register(this.corners);
+  }
+  guideToCastle() {
+    if (this.gameState === 'locating' && this.restoring) this.gameState = 'framing';
+    if (this.gameState === 'playing') {
+      this.inputManager.reset();
+      this.handTracker.stopTracking();
+      this.audioManager.pauseAll();
+      this.gameState = 'framing';
+    }
   }
   lockLost(error = false) {
     if (this.gameState === 'playing') {
@@ -317,7 +377,7 @@ export class KaleMuhafiziAR {
       : 'Masa görüş dışında';
     el('tracking-tip').textContent = error
       ? 'Bağlantıyı kontrol et veya kamerasız oyna.'
-      : 'Oyun bekliyor. Masayı ilk seçtiğin açıdan göster.';
+      : 'Oyun bekliyor. Net bir desen göster veya biraz uzaklaş.';
   }
   lockFound() {
     const restore = this.restoring;
@@ -354,12 +414,13 @@ export class KaleMuhafiziAR {
     this.resume(verified);
   }
   pause() {
-    if (this.gameState !== 'playing') return;
+    if (!['playing', 'framing'].includes(this.gameState)) return;
     this.gameState = 'paused';
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.audioManager.pauseAll();
-    el('recalibrate-btn').hidden = this.mode !== 'camera';
+    for (const id of ['recalibrate-btn', 'pause-practice', 'overview-toggle'])
+      el(id).hidden = this.mode !== 'camera';
   }
   resume(verified = false) {
     if (this.mode === 'camera' && !verified) return this.findTable(true);
@@ -391,8 +452,16 @@ export class KaleMuhafiziAR {
     if (this.gameState === 'disposed') return;
     this.raf = requestAnimationFrame((n) => this.animate(n));
     if (document.hidden) return;
-    if (this.mode === 'camera' && ['playing', 'locating'].includes(this.gameState))
+    if (this.mode === 'camera' && ['playing', 'framing', 'locating'].includes(this.gameState)) {
       this.tableLock.update(t);
+      if (['playing', 'framing'].includes(this.gameState)) this.tableGuide.update(t);
+      if (this.gameState === 'framing') {
+        this.castle.update(0);
+        for (const e of this.enemyManager.enemies) e.placeModel();
+        this.renderer.render(this.scene, this.surfaceTracker.trackedCamera);
+        return;
+      }
+    }
     if (this.gameState !== 'playing') return;
     const dt = Math.min(0.06, Math.max(0, (t - this.lastFrame) / 1000));
     this.lastFrame = t;
@@ -407,6 +476,7 @@ export class KaleMuhafiziAR {
     this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge));
     this.uiManager.updateHandPower(this.handPower, 100);
     this.vfx.update(dt);
+    this.castle.update(dt);
     this.renderer.render(
       this.scene,
       this.mode === 'camera' ? this.surfaceTracker.trackedCamera : this.camera,
@@ -420,7 +490,7 @@ export class KaleMuhafiziAR {
     } else if (this.gameState === 'calibrating' && this.corners.length) {
       this.beginCalibration(this.restoring);
     } else if (this.mode === 'camera' && this.tableLock.active) {
-      if (this.gameState === 'playing') this.lockLost();
+      if (['playing', 'framing'].includes(this.gameState)) this.lockLost();
       this.tableLock.reacquire();
     }
   }
