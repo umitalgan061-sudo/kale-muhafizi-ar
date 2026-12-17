@@ -613,7 +613,7 @@ export class KaleMuhafiziAR {
     document.body.classList.remove('practice');
     el('camera-allow-btn').disabled = false;
     el('camera-status').textContent = '';
-    this.ensureRAF();
+    if(!this.xrWorld.busy)this.ensureRAF();
     el('calibration-marks').replaceChildren();
   }
   showError(message) {

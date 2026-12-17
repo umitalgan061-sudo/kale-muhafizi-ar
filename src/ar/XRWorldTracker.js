@@ -53,6 +53,7 @@ export class XRWorldTracker {
    if(token!==this.epoch)throw Error('XR cancelled');
    this.reference.addEventListener('reset',this.onReset=()=>{this.invalidated=true;this.ready=false;});
    session.addEventListener('visibilitychange',this.onVisibility=()=>{if(session.visibilityState!=='visible')this.goodFrames=0;});
+   this.cameraSnapshot=g.camera.clone();
    g.renderer.xr.enabled=true;
    g.renderer.xr.setReferenceSpaceType('local');
    // Set one reference space for both rendering and pose calculations.
@@ -72,6 +73,7 @@ export class XRWorldTracker {
    this.error=String(error?.message??error);
    if(this.session===session)this.release();
    if(session)try{await session.end();}catch{}
+   if(token===this.epoch||!this.session)g.renderer.xr.enabled=false;
    return false;
   }finally{this.pending=false;}
  }
@@ -94,14 +96,15 @@ export class XRWorldTracker {
  frame(time,frame){
   const g=this.game;
   if(!this.session||!frame||frame.session!==this.session)return;
-  const viewer=frame.getViewerPose(this.reference);
+  let viewer=null;
+  try{viewer=frame.getViewerPose(this.reference);}catch{}
   const visible=this.session.visibilityState==='visible';
   const view=visible&&!viewer?.emulatedPosition?viewer?.views?.[0]:null;
   this.viewProjection=view?new THREE.Matrix4().fromArray(view.projectionMatrix)
    .multiply(new THREE.Matrix4().fromArray(view.transform.inverse.matrix)):null;
   if(!this.placed){
-   const hit=view&&this.hitSource?frame.getHitTestResults(this.hitSource)[0]:null;
-   const pose=hit?.getPose(this.reference),m=pose?.transform.matrix;
+   let hit=null,m=null;
+   try{hit=view&&this.hitSource?frame.getHitTestResults(this.hitSource)[0]:null;m=hit?.getPose(this.reference)?.transform.matrix;}catch{}
    if(horizontalPose(m)){
     const p=new THREE.Vector3(m[12],m[13],m[14]);
     this.streak=this.lastCandidate&&p.distanceTo(this.lastCandidate)<.025?this.streak+1:1;
@@ -112,7 +115,8 @@ export class XRWorldTracker {
    if(!this.placed){g.renderer.render(g.scene,g.camera);return;}
   }
   if(this.anchor){
-   const pose=frame.getPose(this.anchor.anchorSpace,this.reference);
+   let pose=null;
+   try{pose=frame.getPose(this.anchor.anchorSpace,this.reference);}catch{}
    this.pose=pose&&!pose.emulatedPosition&&horizontalPose(pose.transform.matrix)?new THREE.Matrix4().fromArray(pose.transform.matrix):null;
   }
   let good=Boolean(view&&this.pose&&!this.invalidated);
@@ -152,6 +156,7 @@ export class XRWorldTracker {
   this.session=null;this.reference=null;this.viewer=null;
   if(this.reticle){g.scene.remove(this.reticle);this.reticle.geometry.dispose();this.reticle.material.dispose();this.reticle=null;}
   g.renderer.setAnimationLoop(null);
+  if(this.cameraSnapshot){g.camera.copy(this.cameraSnapshot);g.camera.updateMatrixWorld(true);this.cameraSnapshot=null;}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);g.scene.updateMatrixWorld(true);
   this.ready=this.placed=this.started=this.invalidated=this.placeRequested=false;
   this.streak=this.goodFrames=0;this.lastCandidate=this.pose=this.viewProjection=null;this.status='ended';
