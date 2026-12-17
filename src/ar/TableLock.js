@@ -46,6 +46,7 @@ export class TableLock {
     if (!this.busy || data.epoch !== this.inFlightEpoch) return;
     this.busy = false;
     this.inFlightEpoch = null;
+    this.scanCommand=null;
     if (data.epoch === this.epoch) {
       if (data.type === 'error') {
         this.fail();
@@ -57,10 +58,12 @@ export class TableLock {
   }
   flushRegistration() {
     if (this.ready && !this.busy && this.pending) this.send(this.pending);
+    else if(this.ready&&!this.busy&&this.scanPending)this.sendScan();
   }
   clear() {
     this.epoch++;
     this.pending = null;
+    this.scanPending=null;this.scanning=false;this.scanCount=0;this.scanTiles=0;this.scanCommand=null;
     this.active = false;
     this.game?.diagnostics?.resetTracking();
     this.lastTime = -1;
@@ -109,6 +112,38 @@ export class TableLock {
       return false;
     }
   }
+  beginScan(){this.begin();this.scanning=true;}
+  scanTap(point){
+    if(!this.scanning||this.scanPending||this.scanCommand==='tap'||this.scanCommand==='start')return false;
+    return this.queueScan({action:this.scanCount?'tap':'start',point});
+  }
+  scanUndo(){
+    if(!this.scanning||this.scanPending||!this.scanCount||['tap','start'].includes(this.scanCommand))return false;
+    return this.queueScan({action:'undo'});
+  }
+  queueScan(scan){
+    try{
+      if(!this.capture())return false;
+      const {width,height}=this.canvas,rgba=this.ctx.getImageData(0,0,width,height).data.buffer;
+      this.scanPending={width,height,rgba,scan,epoch:this.epoch};
+      this.flushRegistration();return true;
+    }catch{this.fail();return false;}
+  }
+  sendScan(){
+    if(!this.ready||this.busy||!this.scanPending)return;
+    const packet=this.scanPending;this.scanPending=null;
+    this.scanCommand=packet.scan.action;
+    this.busy=true;this.inFlightEpoch=packet.epoch;
+    this.lastSent=this.inFlightAt=performance.now();
+    this.worker.postMessage(packet,[packet.rgba]);
+  }
+  updateScan(now){
+    if(this.busy&&performance.now()-this.inFlightAt>6000){this.fail();return;}
+    if(!this.scanning||!this.ready||this.busy||this.scanPending||!this.scanCount||now-this.lastSent<135)return;
+    const v=this.game.arManager.videoElement;
+    if(v.paused||v.currentTime===this.lastTime)return;
+    this.lastTime=v.currentTime;this.queueScan({action:'observe'});
+  }
   register(points) {
     this.canvas.hidden = true;
     this.pending = points;
@@ -132,6 +167,16 @@ export class TableLock {
   }
   receive(data) {
     const g = this.game;
+    if(data.type==='scan'||data.type==='scan-complete'){
+      if(!this.scanning||g.gameState!=='calibrating')return;
+      this.scanCount=data.count;this.scanTiles=data.tiles;
+      g.showScan(data);
+      if(data.type==='scan-complete'){
+        this.scanning=false;this.active=true;this.lastSent=0;this.streak=0;
+        g.gameState='locating';el('tracking-message').textContent='Taranan alan doğrulanıyor…';
+      }
+      return;
+    }
     if (data.type === 'weak') {
       g.beginCalibration(g.restoring);
       el('calibration-instruction').textContent = 'Yüzey çok düz. Desenli bir alan seç.';

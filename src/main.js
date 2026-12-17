@@ -129,7 +129,9 @@ export class KaleMuhafiziAR {
       el('board-toggle').textContent=this.castle.showBoard?'AR zemin açık':'AR zemin kapalı';
       el('board-toggle').setAttribute('aria-pressed',String(this.castle.showBoard));
     });
+    bind('calibration-legacy',()=>{this.legacyCalibration=!this.legacyCalibration;this.beginCalibration(this.restoring);});
     bind('calibration-undo', () => {
+      if(!this.legacyCalibration){this.tableLock.scanUndo();return;}
       if (!this.corners.length) return;
       this.corners.pop();
       if (!this.corners.length) return this.beginCalibration(this.restoring);
@@ -236,6 +238,7 @@ export class KaleMuhafiziAR {
     if (this.gameState !== 'permission' || this.xrWorld.busy) return;
     this.gameState = 'requesting';
     this.mode = 'camera';
+    this.legacyCalibration=false;
     const epoch = ++this.generation;
     el('camera-allow-btn').disabled = true;
     el('camera-status').textContent = 'Kamera izni bekleniyor…';
@@ -351,7 +354,8 @@ export class KaleMuhafiziAR {
   beginCalibration(restore) {
     this.restoring = restore;
     this.sizeCanvas();
-    el('calibration-tip').textContent = 'Düz, desenli bir yüzey veya baskılı bir kâğıt seç.';
+    el('calibration-tip').textContent = this.legacyCalibration?'Düz, desenli bir yüzey veya baskılı bir kâğıt seç.':'Masaya bakarak telefonu hareket ettir. Her köşeyi ayrı ayrı seç; kamera canlı kalır.';
+    el('calibration-legacy').textContent=this.legacyCalibration?'Canlı tarama':'Tek kare modu';
     this.gameState = 'calibrating';
     this.inputManager.reset();
     this.handTracker.stopTracking();
@@ -363,7 +367,19 @@ export class KaleMuhafiziAR {
     el('tracking-tip').textContent = 'Oyun bekliyor. Yüzeyin desenli bir bölümünü göster.';
     el('calibration-marks').replaceChildren();
     el('calibration-instruction').textContent = '1/4 · Uzak sol köşeye dokun';
-    this.tableLock.begin();
+    if(this.legacyCalibration)this.tableLock.begin();else this.tableLock.beginScan();
+  }
+  showScan(data){
+    this.corners=Array.from({length:data.count},(_,i)=>data.corners[i]??null);
+    const marks=el('calibration-marks');marks.replaceChildren();
+    for(const [i,p] of data.corners.entries())if(p&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1){
+      const mark=document.createElement('span');mark.textContent=String(i+1);mark.style.left=p.x*100+'%';mark.style.top=p.y*100+'%';marks.append(mark);
+    }
+    el('corner-lines').setAttribute('points',data.corners.map(p=>[p.x*100,p.y*100].join(',')).join(' '));
+    el('calibration-undo').disabled=!data.count;
+    const status={weak:'Desen yetersiz. Sol üst köşeyi ve masa içini göster.',lost:'Önceki taranan alana dön; yeni köşe doğrulanmadı.',duplicate:'Bu köşe zaten seçildi.',invalid:'Köşe sırası veya alan geçersiz. Başka konum seç.',empty:'Sol üst köşeye dokun.',complete:'Alan doğrulanıyor…'};
+    el('calibration-instruction').textContent=status[data.status]??(data.count+1)+'/4 · '+corners[data.count]+' köşeye dokun';
+    el('calibration-tip').textContent='Canlı tarama · '+data.count+'/4 köşe · '+data.tiles+' doğrulanan referans. Telefonu aynı yüzey üzerinde gezdir.';
   }
   showCorners() {
     const n = this.corners.length;
@@ -375,6 +391,10 @@ export class KaleMuhafiziAR {
     el('calibration-instruction').textContent = n + 1 + '/4 · ' + corners[n] + ' köşeye dokun';
   }
   selectCorner(x, y) {
+    if(!this.legacyCalibration){
+      if(!this.tableLock.scanTap({x,y}))el('calibration-instruction').textContent='Önceki gözlem işleniyor. Köşeyi tekrar seç.';
+      return;
+    }
     const previous = this.corners.at(-1);
     if (previous && Math.hypot((previous.x - x) * innerWidth, (previous.y - y) * innerHeight) < 24)
       return;
@@ -503,6 +523,7 @@ export class KaleMuhafiziAR {
     if (document.hidden) return;
     this.diagnostics.frame(t);
     if (this.armory.dialog.open) return this.armory.update(t);
+    if(this.mode==='camera'&&this.gameState==='calibrating'&&!this.legacyCalibration)this.tableLock.updateScan(t);
     if (this.mode === 'camera' && ['playing', 'framing', 'locating'].includes(this.gameState)) {
       this.tableLock.update(t);
       if (['playing', 'framing'].includes(this.gameState)) this.tableGuide.update(t);
@@ -546,7 +567,7 @@ export class KaleMuhafiziAR {
     if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) {
       this.practiceSurface();
       this.renderer.render(this.scene, this.camera);
-    } else if (this.gameState === 'calibrating' && this.corners.length) {
+    } else if (this.gameState === 'calibrating' && (this.corners.length||!this.legacyCalibration)) {
       this.beginCalibration(this.restoring);
     } else if (this.mode === 'camera' && this.tableLock.active) {
       if (['playing', 'framing'].includes(this.gameState)) this.lockLost();

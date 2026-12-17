@@ -197,6 +197,31 @@ try {
     {},
     { timeout: 30000 },
   );
+  // Default is live scan. Use actual moving video and per-frame taps; preserve
+  // the full existing single-frame regression suite using its explicit fallback.
+  await page.evaluate(() => (window.testScene={x:0,y:0,angle:0,scale:1}));
+  await page.waitForTimeout(450);
+  await page.touchscreen.tap(.12*390,.32*844);
+  await page.waitForFunction(()=>game.tableLock.scanCount===1,{}, {timeout:60000});
+  assert.equal(await page.locator('#snapshot').isHidden(),true);
+  await page.evaluate(()=>window.testScene={x:-22,y:12,angle:0,scale:1});
+  await page.waitForTimeout(500);
+  await page.touchscreen.tap(.85*390-22,.32*844+12);
+  await page.waitForFunction(()=>game.tableLock.scanCount===2,{}, {timeout:30000});
+  await page.evaluate(()=>window.testScene={x:18,y:-10,angle:0,scale:1});
+  await page.waitForTimeout(500);
+  await page.touchscreen.tap(.94*390+18,.78*844-10);
+  await page.waitForFunction(()=>game.tableLock.scanCount===3,{}, {timeout:30000});
+  await page.evaluate(()=>window.testScene={x:0,y:0,angle:0,scale:1});
+  await page.waitForTimeout(500);
+  await page.touchscreen.tap(.06*390,.78*844);
+  await page.waitForFunction(()=>game.gameState==='playing',{}, {timeout:30000});
+  assert.equal(await page.locator('#snapshot').isHidden(),true);
+  await page.locator('#pause-btn').click();
+  await page.locator('#recalibrate-btn').click();
+  await page.locator('#calibration-legacy').click();
+  await page.evaluate(()=>window.testScene='flat');
+  await page.waitForTimeout(450);
   const select = async () => {
     for (const [x, y] of [
       [0.12, 0.32],
