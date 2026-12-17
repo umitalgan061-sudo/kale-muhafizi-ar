@@ -31,3 +31,9 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - Swept table-space projectile collision against conservative castle/shield bounds; fast open-hand swipe reflection can hit enemy sphere. Reflection is based on table-plane projection, not measured hand depth. Existing damage reduction, projectile budget and pause/reset semantics preserved.
 - All 44 roster entries now have distinct stat signatures connected to health, movement, damage, armor, reach and impact resistance. This does not implement 44 unique special abilities or full Rapier body mass tuning.
 - Remaining: real WebXR/anchors, native AR and device tests; tactical group behaviors, elemental effects, bosses, castle destruction, upgrades, modes and performance measurements.
+
+## Tactical warfare increment after PR #10
+- Local tactical director samples at roughly 5.6 Hz: flank steering, separation, guard armor, commander buffs and cooldown-limited healing. Existing wave counts retained. Not 44 distinct abilities or obstacle pathfinding.
+- Seven boss patterns rotate three actions and enter a damage-bonus phase at half health. Existing attack windows, warning toasts, bounded guard/healing and projectiles retained. Pulse is a castle hit with distinct effect, not an independent expanding shockwave; rally buffs existing allies, not summons. Burn is currently a fire projectile, not a persistent zone. Full boss animations and unique effects remain pending.
+- New archery upgrade displays a pair of small procedural towers and launches allied arrows; no automatic victory. Rapier collider density linked to per-model mass coefficient.
+- No new paid assets/services or camera uploads. Actual WebXR/native, real phone tests, elemental status effects, regional destruction, photorealistic assets, full abilities and progression remain pending.

@@ -10,7 +10,7 @@ export class PhysicsWorld{
   addBody(owner){
     const p=owner.position;
     const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y+(owner.radius??.07),p.z).setLinearDamping(.4).setCcdEnabled(true));
-    const collider=this.world.createCollider(RAPIER.ColliderDesc.ball(owner.radius??.07).setRestitution(.28).setFriction(.6).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),body);
+    const collider=this.world.createCollider(RAPIER.ColliderDesc.ball(owner.radius??.07).setDensity(owner.combat?.mass??1).setRestitution(.28).setFriction(.6).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),body);
     owner.rigid=body;owner.collider=collider;this.bodies.set(collider.handle,owner);
   }
   removeBody(owner){if(!owner.rigid)return;this.bodies.delete(owner.collider.handle);this.world.removeRigidBody(owner.rigid);owner.rigid=null;}

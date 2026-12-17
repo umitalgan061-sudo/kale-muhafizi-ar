@@ -482,6 +482,7 @@ export class KaleMuhafiziAR {
     if (this.gameState !== 'playing') return;
     this.physicsWorld.update(dt);
     this.enemyManager.update(dt);
+    this.defense.defend(this,dt);
     this.projectiles.update(dt);
     if (this.gameState !== 'playing') return;
     this.gameEngine.update(dt);
