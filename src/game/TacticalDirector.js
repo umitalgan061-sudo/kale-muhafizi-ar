@@ -1,3 +1,4 @@
+import { sections } from './CastleRegions.js';
 // Bounded local tactics; decisions are made from a snapshot of live actors.
 // No hidden player input or wall-clock timers. Original basic infantry is
 // kept direct for the opening tutorial and regression compatibility.
@@ -38,6 +39,14 @@ export class TacticalDirector {
   for(const {e,p} of actors){
    const dist=Math.hypot(p.x,p.z), tactic=tacticFor(e.modelId);
    let x=dist>1e-6?-p.x/dist:0,z=dist>1e-6?-p.z/dist:0;
+   if(this.game.castle?.regions){
+    e.siegeRegion=this.game.castle.regions.target(p);
+    const goal=sections[e.siegeRegion];
+    if(tactic!=='direct'&&dist>e.combat.range+.04){
+      const dx=goal.x-p.x,dz=goal.z-p.z,len=Math.hypot(dx,dz);
+      if(len>1e-6){x=dx/len;z=dz/len;}
+    }
+   }
    if(tactic==='flank'&&dist>e.combat.range+.07){
     const side=e.flankSide??1, turn=.48*side;
     [x,z]=[x-z*turn,z+x*turn];

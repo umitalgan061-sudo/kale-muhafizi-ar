@@ -190,7 +190,7 @@ export class Enemy {
         if (this.bossAI) this.bossAI.attack(this);
         else if (ranged) this.game.projectiles.launch(this.combat.projectile, this.position, damage);
         else {
-          this.game.damageCastle(damage);
+          this.game.damageCastle(damage,this.siegeRegion??this.game.castle?.regions.target(p));
           this.game.audioManager.playCastleHit();
           this.game.vfx?.burst(this.position, 0xb8a07a, this.kind === 'boss' ? 18 : 8, 0.55);
           this.game.vfx?.shakeCastle(this.kind === 'boss' ? 0.022 : 0.01);

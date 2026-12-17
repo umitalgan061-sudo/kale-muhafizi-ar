@@ -107,7 +107,7 @@ export class ProjectileManager {
           const at=a.lerp(b,hit.t);
           this.recycle(i);
           if(hit.enemy)hit.enemy.takeDamage(p.damage);
-          else {this.game.damageCastle(p.damage);this.game.audioManager.playCastleHit();}
+          else {this.game.damageCastle(p.damage,this.game.castle?.regions.target(at));this.game.audioManager.playCastleHit();}
           this.game.vfx?.burst(at,hit.shield?0x56e4ff:p.type.color,8,.55);
           break;
         }

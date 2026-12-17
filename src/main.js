@@ -118,6 +118,11 @@ export class KaleMuhafiziAR {
       el('overview-toggle').textContent = guide.enabled ? 'Mini harita açık' : 'Mini harita kapalı';
       el('overview-toggle').setAttribute('aria-pressed', String(guide.enabled));
     });
+    bind('board-toggle', () => {
+      this.castle.showBoard=!this.castle.showBoard;this.castle.refreshBoard();
+      el('board-toggle').textContent=this.castle.showBoard?'AR zemin açık':'AR zemin kapalı';
+      el('board-toggle').setAttribute('aria-pressed',String(this.castle.showBoard));
+    });
     bind('calibration-undo', () => {
       if (!this.corners.length) return;
       this.corners.pop();
@@ -427,7 +432,7 @@ export class KaleMuhafiziAR {
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.audioManager.pauseAll();
-    for (const id of ['recalibrate-btn', 'pause-practice', 'overview-toggle'])
+    for (const id of ['recalibrate-btn', 'pause-practice', 'overview-toggle', 'board-toggle'])
       el(id).hidden = this.mode !== 'camera';
   }
   resume(verified = false) {
@@ -512,15 +517,16 @@ export class KaleMuhafiziAR {
     this.score += n;
     this.uiManager.updateScore(this.score);
   }
-  damageCastle(n) {
-    if (this.gameState !== 'playing') return;
+  damageCastle(n,region) {
+    if (this.gameState !== 'playing' || !Number.isFinite(n) || n<=0) return;
     const damage = n * (this.shield ? 0.2 : 1) * this.defense.damageFactor;
-    this.setHealth(Math.max(0, this.castleHealth - damage));
+    this.setHealth(Math.max(0, this.castleHealth - damage),region);
     if (this.castleHealth <= 0) this.finish(false);
   }
-  setHealth(health) {
-    this.castleHealth = this.castle.health = health;
-    this.castle.updateVisualDamage();
+  setHealth(health,region) {
+    this.castle.setHealth(health,region);
+    this.castleHealth=this.castle.health;
+    health=this.castleHealth;
     this.uiManager.updateCastleHealth(health, 100);
   }
   finish(won) {
@@ -585,6 +591,7 @@ export class KaleMuhafiziAR {
     this.enemyManager.warriors.dispose();
     this.vfx.cleanup();
     this.projectiles.cleanup();
+    this.castle.cleanup();
     this.physicsWorld.cleanup();
     this.audioManager.cleanup();
     this.renderer.dispose();

@@ -1,72 +1,106 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CastleRegions, sections } from './CastleRegions.js';
 
-// Bake the keep, battlements and gate together. One draw call for the stonework.
+// Bake geometry per damage section, not per individual stone. Original procedural art.
 export class Castle {
   constructor(game) {
     this.game = game;
     this.health = this.maxHealth = 100;
+    this.regions = new CastleRegions();
+    this.showBoard = true;
+    this.regionMeshes = {};
+    this.flagTime = 0;
   }
   async init() {
     this.mesh = new THREE.Group();
     this.mesh.matrixAutoUpdate = false;
     this.game.scene.add(this.mesh);
-    const parts = [];
-    const part = (geometry, color, x, y, z, angle = 0) => {
-      const g = geometry.index ? geometry.toNonIndexed() : geometry;
-      const tint = new THREE.Color(color);
-      const colors = new Float32Array(g.attributes.position.count * 3);
-      for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      g.rotateY(angle).translate(x, y, z);
-      parts.push(g);
+    let parts = [], seed=749;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    const palette=[0x938879,0xa89b86,0x8f8372,0xb2a18c,0x9c9283,0x827b70];
+    const part = (geometry,color,x,y,z,angle=0) => {
+      const g=geometry.index?geometry.toNonIndexed():geometry;
+      if(g!==geometry)geometry.dispose();
+      const tint=new THREE.Color(color), colors=new Float32Array(g.attributes.position.count*3);
+      for(let i=0;i<colors.length;i+=3)tint.toArray(colors,i);
+      g.setAttribute('color',new THREE.BufferAttribute(colors,3));
+      g.rotateY(angle).translate(x,y,z);parts.push(g);
     };
-    const box = (x, y, z, w, h, d, color) => part(new THREE.BoxGeometry(w, h, d), color, x, y, z);
-    const tower = (x, z, h, r) => {
-      part(new THREE.CylinderGeometry(r, r * 1.14, h, 8), 0xe2c4a1, x, h / 2, z);
-      part(new THREE.CylinderGeometry(r * 1.24, r, 0.026, 8), 0xe6ad59, x, h, z);
-      part(new THREE.ConeGeometry(r * 1.32, r * 1.85, 8), 0x22649c, x, h + 0.91 * r + 0.012, z);
-      part(new THREE.SphereGeometry(0.01, 6, 4), 0xffb33d, x, h + 1.85 * r + 0.01, z);
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3;
-        part(
-          new THREE.BoxGeometry(0.014, h * 0.18, 0.008),
-          0x382f45,
-          x + r * Math.sin(a),
-          h * 0.76,
-          z + r * Math.cos(a),
-          a,
-        );
-        part(
-          new THREE.BoxGeometry(0.008, h * 0.11, 0.01),
-          0xffac37,
-          x + r * Math.sin(a),
-          h * 0.75,
-          z + r * Math.cos(a),
-          a,
-        );
+    const box=(x,y,z,w,h,d,color,angle=0)=>part(new THREE.BoxGeometry(w,h,d),color,x,y,z,angle);
+    const stone=()=>palette[Math.floor(random()*palette.length)];
+    const finish=(id)=>{
+      const geo=mergeGeometries(parts);parts.forEach(g=>g.dispose());parts=[];
+      const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89,metalness:.03}));
+      this.mesh.add(mesh);this.regionMeshes[id]=mesh;
+    };
+    const wall=(id,x,z,length,angle,gate=false)=>{
+      const h=.13, thickness=.027, co=Math.cos(angle),si=Math.sin(angle);
+      const place=(u,y,v,w,b,d,color)=>box(x+co*u+si*v,y,z-si*u+co*v,w,b,d,color,angle);
+      const rows=6, rowH=h/rows;
+      for(let row=0;row<rows;row++){
+        const n=Math.ceil(length/.033),cell=length/n;
+        for(let i=0;i<n;i++){
+          const u=-length/2+(i+.5)*cell;
+          if(gate&&Math.abs(u)<.042&&row<4)continue;
+          place(u,(row+.5)*rowH,0,cell-.0015,rowH-.0015,thickness+(random()-.5)*.004,stone());
+        }
       }
+      place(0,h+.004,0,length,.012,thickness+.012,0xa79b86);
+      for(let u=-length/2+.017;u<length/2;u+=.034)place(u,h+.023,0,.021,.027,thickness+.004,stone());
+      finish(id);
     };
-    box(0, 0.065, 0, 0.3, 0.13, 0.208, 0xc1a388);
-    box(0, 0.128, 0, 0.307, 0.018, 0.215, 0xe7ce99);
-    for (let side of [-1, 1]) {
-      for (let i = -3; i <= 3; i++) box(i * 0.033, 0.148, side * 0.098, 0.019, 0.03, 0.02, 0xe1c8a4);
-      for (let i = -2; i <= 2; i++) box(side * 0.142, 0.148, i * 0.028, 0.02, 0.03, 0.018, 0xe1c8a4);
-      for (let x of [-0.143, 0.143]) tower(x, 0.097 * side, side === 1 ? 0.167 : 0.204, 0.044);
+    wall('front',0,.098,.286,0,true);wall('back',0,-.098,.286,0);
+    wall('east',.143,0,.196,Math.PI/2);wall('west',-.143,0,.196,Math.PI/2);
+    // Individual timber planks, dark iron braces, studs and a stone arch.
+    for(let i=0;i<7;i++){
+      const x=(i-3)*.009;
+      box(x,.043,.109,.0083,.085,.018,i%2?0x73503a:0x61442f);
     }
-    tower(0, -0.016, 0.263, 0.069);
-    box(0, 0.043, 0.11, 0.077, 0.088, 0.016, 0x3f2e36);
-    box(0, 0.036, 0.122, 0.054, 0.073, 0.009, 0x925136);
-    for (let y of [0.02, 0.056]) box(0, y, 0.128, 0.057, 0.006, 0.005, 0xe3ac51);
-    box(0, 0.422, -0.016, 0.006, 0.087, 0.006, 0x613f30);
-    box(0.045, 0.444, -0.016, 0.09, 0.042, 0.006, 0xd61d36);
-    box(0.035, 0.444, -0.012, 0.014, 0.014, 0.004, 0xffd665);
-    this.stone = new THREE.Mesh(
-      mergeGeometries(parts),
-      new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
-    );
-    parts.forEach((g) => g.dispose());
-    this.mesh.add(this.stone);
+    for(const y of [.022,.064]){
+      box(0,y,.122,.065,.008,.008,0x34383a);
+      for(const x of [-.024,0,.024])part(new THREE.SphereGeometry(.003,5,4),0x92918a,x,y,.127);
+    }
+    for(let i=0;i<9;i++){
+      const a=i*Math.PI/8;
+      box(Math.cos(a)*.041,.065+Math.sin(a)*.035,.113,.013,.015,.024,stone(),0);
+    }
+    finish('gate');
+    const tower=(id,x,z,h,r,keep=false)=>{
+      // Circular courses of individually colored masonry, with dark mortar gaps.
+      part(new THREE.CylinderGeometry(r*.96,r*1.04,h,12),0x655e55,x,h/2,z);
+      const rows=Math.ceil(h/.023),height=h/rows;
+      for(let row=0;row<rows;row++){
+        for(let i=0;i<12;i++){
+          const angle=(i+(row%2)*.5)*Math.PI/6;
+          const radius=r*(1.025-.035*row/rows);
+          box(x+radius*Math.sin(angle), (row+.5)*height,z+radius*Math.cos(angle),
+            r*.50,height-.0017,.009,stone(),angle);
+        }
+      }
+      part(new THREE.CylinderGeometry(r*1.17,r*1.1,.017,12),0xa59a87,x,h,z);
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        box(x+r*Math.sin(a),h+.017,z+r*Math.cos(a),.020,.026,.016,stone(),a);
+      }
+      // Muted slate roof and dark arrow slits.
+      if(keep)part(new THREE.ConeGeometry(r*1.1,r*1.45,12),0x454e51,x,h+r*.72+.018,z);
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2;
+        box(x+(r+.006)*Math.sin(a),h*.72,z+(r+.006)*Math.cos(a),.010,.031,.005,0x302c28,a);
+      }
+      finish(id);
+    };
+    tower('ne',.143,.097,.172,.041);tower('nw',-.143,.097,.172,.041);
+    tower('se',.143,-.097,.204,.043);tower('sw',-.143,-.097,.204,.043);
+    tower('keep',0,-.016,.263,.065,true);
+    // A small cloth flag is animated only by simulation time.
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.002,.002,.078,6),new THREE.MeshStandardMaterial({color:0x584f43,roughness:.8}));
+    pole.position.set(0,.402,-.016);this.mesh.add(pole);
+    this.flag=new THREE.Mesh(new THREE.PlaneGeometry(.07,.033,6,2),new THREE.MeshStandardMaterial({color:0x7e2631,roughness:1,side:THREE.DoubleSide}));
+    this.flag.position.set(.035,.422,-.016);this.mesh.add(this.flag);
+    this.flagPole=pole;
+    this.flagRest=this.flag.geometry.attributes.position.array.slice();
     this.mesh.add(makeContactShadow());
     this.archery = new THREE.Group();
     const timber = new THREE.MeshStandardMaterial({color:0x765038,roughness:.9});
@@ -97,8 +131,12 @@ export class Castle {
     this.mesh.visible = this.board.visible = false;
   }
   show(visible) {
-    this.mesh.visible = this.board.visible = visible;
-    this.board.material.opacity = this.game.mode === 'camera' ? 0.32 : 1;
+    this.mesh.visible = visible;
+    this.refreshBoard();
+  }
+  refreshBoard(){
+    this.board.visible=this.mesh.visible&&(this.game.mode!=='camera'||this.showBoard);
+    this.board.material.opacity=this.game.mode==='camera'?.32:1;
   }
   update(dt) {
     if (this.game.mode === 'camera') {
@@ -106,26 +144,47 @@ export class Castle {
       this.mesh.matrixWorldNeedsUpdate = true;
     } else this.mesh.updateMatrix();
     this.archery.visible = (this.game.defense?.levels.archery ?? 0)>0;
-    this.stone.material.emissive.multiplyScalar(Math.exp(-dt * 12));
+    this.refreshBoard();
+    for(const mesh of Object.values(this.regionMeshes))mesh.material.emissive.multiplyScalar(Math.exp(-dt*12));
+    if(dt>0){this.flagTime+=dt;const p=this.flag.geometry.attributes.position;
+      for(let i=0;i<p.count;i++)p.setZ(i,Math.sin(this.flagTime*5+this.flagRest[i*3]*60)*.006*(this.flagRest[i*3]+.035)/.07);
+      p.needsUpdate=true;
+    }
   }
   flash() {
-    this.stone.material.emissive.setHex(0xd84616);
+    const mesh=this.regionMeshes[this.lastRegion??'keep'];
+    mesh.material.emissive.setHex(0x9d3b18);
   }
   setShield(active) {
     this.shieldMesh.visible = Boolean(active);
   }
   updateVisualDamage() {
-    this.stone.material.color.setRGB(
-      1,
-      0.38 + (0.62 * this.health) / 100,
-      0.32 + (0.68 * this.health) / 100,
-    );
+    for(const [id,mesh] of Object.entries(this.regionMeshes)){
+      const ratio=this.regions.ratio(id);
+      mesh.material.color.setRGB(.65+.35*ratio,.51+.49*ratio,.46+.54*ratio);
+      // A ruined section sinks to a low stump instead of remaining intact.
+      mesh.scale.y=.24+.76*Math.min(1,ratio*2);
+      mesh.visible=ratio>0||id!=='gate';
+    }
+    this.flag.visible=this.flagPole.visible=this.regions.ratio('keep')>.35;
+  }
+  setHealth(value,region){
+    this.lastRegion=Object.hasOwn(sections,region)?region:'keep';
+    this.regions.setTotal(value,this.lastRegion);this.health=this.regions.total;
+    this.updateVisualDamage();
+  }
+  cleanup(){
+    const geometries=new Set(),materials=new Set(),textures=new Set();
+    for(const root of [this.mesh,this.board]){root?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);});this.game.scene.remove(root);}
+    for(const mat of materials){if(mat.map)textures.add(mat.map);mat.dispose();}
+    for(const geo of geometries)geo.dispose();for(const tex of textures)tex.dispose();
   }
   reset() {
     this.health = this.maxHealth;
+    this.regions.reset();this.lastRegion='keep';this.flagTime=0;
     this.setShield(false);
     this.archery.visible=false;
-    this.stone.material.emissive.setHex(0);
+    for(const mesh of Object.values(this.regionMeshes))mesh.material.emissive.setHex(0);
     this.mesh.matrix.identity();
     this.updateVisualDamage();
   }

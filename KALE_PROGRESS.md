@@ -37,3 +37,10 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - Seven boss patterns rotate three actions and enter a damage-bonus phase at half health. Existing attack windows, warning toasts, bounded guard/healing and projectiles retained. Pulse is a castle hit with distinct effect, not an independent expanding shockwave; rally buffs existing allies, not summons. Burn is currently a fire projectile, not a persistent zone. Full boss animations and unique effects remain pending.
 - New archery upgrade displays a pair of small procedural towers and launches allied arrows; no automatic victory. Rapier collider density linked to per-model mass coefficient.
 - No new paid assets/services or camera uploads. Actual WebXR/native, real phone tests, elemental status effects, regional destruction, photorealistic assets, full abilities and progression remain pending.
+
+## Regional castle increment after PR #11
+- PR #11 was squash merged at b98b74c after all required checks passed; Render deployment dep-dchr8mflk1mc738u6svg live.
+- Original procedural castle art now uses ten independently baked sections, masonry courses, muted stone/slate colors, timber gate details, iron braces and animated flag. This is enhanced procedural art, not externally sourced photorealism.
+- Ten sections sum to 100 HP; localized attack/impact damage, bounded overflow, weak reachable section selection, visual ruin stumps and repair. Legacy general health, shield and wave mechanics retained. No physical rubble or per-section Rapier collision yet.
+- Optional AR board hiding with practice board preserved; geometry/material cleanup added. Existing 44 GLBs retained. No external asset or paid service added.
+- Still outstanding: actual WebXR/native AR and physical phone verification, high-fidelity licensed models, real debris, full elemental effects/abilities, more defenses, progression and measured mobile performance.
