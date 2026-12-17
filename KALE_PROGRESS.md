@@ -72,3 +72,6 @@ Independent world-space hit selections, conservative rectangular arena fit, dyna
 
 ## Continuous mapping and lifecycle candidate
 Continued bounded tile learning during active gameplay, immutable selected boundary, separate map and projection status, rotation-safe selection, automatic proposal confirmation/loss/reacquisition browser regressions and three unit tests. Verify CI and production. Device tests still required.
+
+## Spatial recovery and lifecycle candidate
+Adds validated reference-space rebasing, explicit common tracking state, dynamic minimap clipping, projectile cleanup on restart/menu and four automated regressions. Hardware verification still required.

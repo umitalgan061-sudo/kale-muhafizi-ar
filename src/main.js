@@ -479,6 +479,7 @@ export class KaleMuhafiziAR {
     if (!this.surfaceTracker.isCalibrated) return;
     this.inputManager.reset();
     this.enemyManager.reset();
+    this.projectiles.reset();
     this.physicsWorld.reset();
     this.castle.reset();
     this.castle.show(true);
@@ -651,6 +652,7 @@ export class KaleMuhafiziAR {
     this.handTracker.stopTracking();
     this.arManager.stop();
     this.enemyManager.reset();
+    this.projectiles.reset();
     this.vfx.reset();
     this.surfaceTracker.reset();
     this.castle.show(false);

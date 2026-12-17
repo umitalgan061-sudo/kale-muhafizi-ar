@@ -17,3 +17,6 @@ WebXR UI defaults to four independently selected horizontal hit-test positions i
 
 ## Continuous refinement candidate
 A live planar atlas may add bounded verified overlapping tiles during gameplay, only entirely inside the confirmed seed-coordinate rectangle. Selected corner coordinates never expand or move. Camera match confidence is separate from the ability to render the whole arena; valid map matches continue when projection is unusable, with gameplay paused. A viewport orientation change during live selection retains the map and corner count; stale viewport marks are suppressed. No native SLAM, metric scale for the camera fallback, or guarantee on textureless surfaces.
+
+## Reference-space recovery candidate
+A rigid gravity-aligned reset delta supplied by WebXR is inverted to rebase saved session positions and corners; anchor-local offset is unchanged. Unknown/invalid reset still invalidates. Tracking must stabilize again before simulation resumes. Known incomplete plane coverage is distinguished from unavailable polygon data. Shared spatial status reports map/visibility separately. Source: https://www.w3.org/TR/webxr/#dom-xrreferencespaceevent-transform .

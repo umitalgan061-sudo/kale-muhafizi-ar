@@ -3,5 +3,5 @@
 - Geometric outline proposals may identify a book or other rectangle; user approval is required. No semantic model.
 - Camera fallback estimates projection and has no verified absolute metric scale. The selected arena is a planar quad in seed coordinates, mapped to normalized game units.
 - WebXR hardware/browser support varies. Optional anchors/planes may be absent. A corner-only rectangle is not a fully verified plane polygon.
-- Reference-space reset invalidates XR placement. Cross-session persistence and native ARKit/ARCore are not implemented.
+- Unknown or invalid reference-space reset invalidates XR placement; rigid gravity-aligned reported deltas can rebase the current session, pending device validation. Cross-session persistence and native ARKit/ARCore are not implemented.
 - No physical-device validation, depth/occlusion or guaranteed 360° tracking. During low-confidence tracking the game freezes rather than inventing a pose.
