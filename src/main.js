@@ -4,6 +4,7 @@ import { GameEngine } from './engine/GameEngine.js';
 import { TableGuide } from './ui/TableGuide.js';
 import { TableLock } from './ar/TableLock.js';
 import { ARManager } from './ar/ARManager.js';
+import { XRWorldTracker } from './ar/XRWorldTracker.js';
 import { HandTracker } from './ar/HandTracker.js';
 import { SurfaceTracker, validQuad } from './ar/SurfaceTracker.js';
 import { EnemyManager } from './game/EnemyManager.js';
@@ -78,7 +79,9 @@ export class KaleMuhafiziAR {
       this.tableGuide = new TableGuide(this);
       this.armory = new Armory(this);
       this.handTracker = new HandTracker(this);
+      this.xrWorld = new XRWorldTracker(this);
       this.setupEvents();
+      void this.xrWorld.supported().then(ok=>{el('xr-start').hidden=!ok;});
       this.uiManager.updateBest(this.best);
       this.gameState = 'permission';
       this.raf = requestAnimationFrame((t) => this.animate(t));
@@ -104,6 +107,9 @@ export class KaleMuhafiziAR {
     const signal = this.events.signal;
     const bind = (id, fn) => el(id).addEventListener('click', fn, { signal });
     bind('camera-allow-btn', () => this.requestCamera());
+    bind('xr-start',()=>this.requestXR());
+    bind('xr-place',()=>this.xrWorld.requestPlacement());
+    bind('xr-exit',()=>this.returnToMenu());
     bind('practice-btn', () => this.practice());
     bind('guide-btn', () => el('guide').showModal());
     for (const id of ['diagnostic-menu', 'diagnostic-pause'])
@@ -200,8 +206,34 @@ export class KaleMuhafiziAR {
       { signal },
     );
   }
+  async requestXR(){
+    if(this.gameState!=='permission'||this.xrWorld.busy)return;
+    const epoch=++this.generation;
+    this.mode='xr';this.gameState='requesting';
+    this.tableLock.dispose();this.arManager.stop();this.handTracker.stopTracking();this.surfaceTracker.reset();
+    this.audioManager.resumeAll();document.body.classList.add('xr-mode');
+    el('camera-status').textContent='WebXR oturumu açılıyor…';
+    if(!await this.xrWorld.start(document.body)){
+      if(epoch!==this.generation)return;
+      this.returnToMenu();
+      el('camera-status').textContent='WebXR açılamadı. Kamerayla oyna seçeneğini kullanabilirsin.';
+    }
+  }
+  xrStatus(message,canPlace){
+    el('xr-panel').hidden=!message;
+    el('xr-message').textContent=message;
+    el('xr-place').hidden=this.gameState!=='xr-placing';
+    el('xr-place').disabled=!canPlace;
+  }
+  xrEnded(){
+    if(this.gameState==='disposed')return;
+    this.renderer.xr.enabled=false;
+    this.returnToMenu();
+    el('camera-status').textContent='WebXR oturumu sona erdi. Yeniden yerleştirebilir veya kamera modunu kullanabilirsin.';
+  }
+  ensureRAF(){if(this.raf==null&&this.gameState!=='disposed')this.raf=requestAnimationFrame(t=>this.animate(t));}
   async requestCamera() {
-    if (this.gameState !== 'permission') return;
+    if (this.gameState !== 'permission' || this.xrWorld.busy) return;
     this.gameState = 'requesting';
     this.mode = 'camera';
     const epoch = ++this.generation;
@@ -263,8 +295,8 @@ export class KaleMuhafiziAR {
     this.uiManager.showToast('El takibi açılamadı. Dokunarak devam edebilirsin.', 'warning');
   }
   startTracking() {
-    if (this.mode === 'practice') {
-      el('control-mode').textContent = 'Dokunmatik kontrol';
+    if (this.mode === 'practice' || this.mode==='xr') {
+      el('control-mode').textContent = this.mode==='xr'?'WebXR · Dokunmatik kontrol':'Dokunmatik kontrol';
     } else if (this.handAvailable) {
       this.handTracker.startTracking(this.arManager.videoElement);
       el('control-mode').textContent = 'El takibi ve dokunma';
@@ -272,6 +304,7 @@ export class KaleMuhafiziAR {
     else this.touchFallback();
   }
   practice() {
+    if(this.xrWorld.busy)return;
     ++this.generation;
     this.mode = 'practice';
     this.tableLock.dispose();
@@ -406,6 +439,7 @@ export class KaleMuhafiziAR {
   }
   startGame(verified = false) {
     if (this.mode === 'camera' && !verified) return this.findTable(false);
+    if(this.mode==='xr'&&!this.xrWorld.ready)return;
     if (!this.surfaceTracker.isCalibrated) return;
     this.inputManager.reset();
     this.enemyManager.reset();
@@ -437,6 +471,7 @@ export class KaleMuhafiziAR {
   }
   resume(verified = false) {
     if (this.mode === 'camera' && !verified) return this.findTable(true);
+    if(this.mode==='xr'&&!this.xrWorld.ready){this.gameState='xr-lost';return;}
     this.audioManager.resumeAll();
     this.gameState = 'playing';
     this.uiManager.updateEnemyCount(
@@ -464,6 +499,7 @@ export class KaleMuhafiziAR {
   animate(t) {
     if (this.gameState === 'disposed') return;
     this.raf = requestAnimationFrame((n) => this.animate(n));
+    if(this.mode==='xr')return;
     if (document.hidden) return;
     this.diagnostics.frame(t);
     if (this.armory.dialog.open) return this.armory.update(t);
@@ -478,6 +514,11 @@ export class KaleMuhafiziAR {
       }
     }
     if (this.gameState !== 'playing') return;
+    this.simulate(t);
+    this.renderer.render(this.scene,this.mode==='camera'?this.surfaceTracker.trackedCamera:this.camera);
+  }
+  simulate(t){
+    if(this.gameState!=='playing')return;
     const dt = Math.min(0.06, Math.max(0, (t - this.lastFrame) / 1000));
     this.lastFrame = t;
     this.defense.tick(dt);
@@ -495,12 +536,9 @@ export class KaleMuhafiziAR {
     this.uiManager.updateHandPower(this.handPower, 100);
     this.vfx.update(dt);
     this.castle.update(dt);
-    this.renderer.render(
-      this.scene,
-      this.mode === 'camera' ? this.surfaceTracker.trackedCamera : this.camera,
-    );
   }
   onResize() {
+    if(this.mode==='xr')return;
     if (this.armory.dialog.open) return this.armory.resize();
     this.sizeCanvas();
     if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) {
@@ -557,6 +595,11 @@ export class KaleMuhafiziAR {
   }
   returnToMenu() {
     ++this.generation;
+    if(this.mode==='xr'){
+      void this.xrWorld.stop().finally(()=>this.ensureRAF());
+      this.mode='camera';document.body.classList.remove('xr-mode');
+      this.xrStatus('',false);
+    }
     this.gameState = 'permission';
     this.tableLock.dispose();
     this.inputManager.reset();
@@ -570,6 +613,7 @@ export class KaleMuhafiziAR {
     document.body.classList.remove('practice');
     el('camera-allow-btn').disabled = false;
     el('camera-status').textContent = '';
+    if(!this.xrWorld.busy)this.ensureRAF();
     el('calibration-marks').replaceChildren();
   }
   showError(message) {
@@ -580,7 +624,8 @@ export class KaleMuhafiziAR {
   cleanup() {
     this.gameState = 'disposed';
     ++this.generation;
-    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.raf);this.raf=null;
+    if(this.xrWorld?.busy)void this.xrWorld.stop();
     this.events.abort();
     this.tableLock.dispose();
     this.inputManager.cleanup();

@@ -44,3 +44,8 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - Ten sections sum to 100 HP; localized attack/impact damage, bounded overflow, weak reachable section selection, visual ruin stumps and repair. Legacy general health, shield and wave mechanics retained. No physical rubble or per-section Rapier collision yet.
 - Optional AR board hiding with practice board preserved; geometry/material cleanup added. Existing 44 GLBs retained. No external asset or paid service added.
 - Still outstanding: actual WebXR/native AR and physical phone verification, high-fidelity licensed models, real debris, full elemental effects/abilities, more defenses, progression and measured mobile performance.
+
+## Experimental WebXR session increment after PR #12
+- PR #12 / 761c044 merged, 55 tests and production workflow passed, Render live.
+- Adds opt-in real immersive-ar request, local/viewer spaces, horizontal hit-test, explicit stable placement, optional native anchor, fixed metric scale, XR render loop, touch ray-plane mapping, pose/visibility freeze and lifecycle cleanup. Existing camera mode remains available. No native phone validation or cross-session anchors; no claim of table identity/extent, plane polygons, lighting/depth.
+- Adds renderer counters to diagnostics. Real PBR files, realistic characters, physical debris, elemental/progression/native work still outstanding.

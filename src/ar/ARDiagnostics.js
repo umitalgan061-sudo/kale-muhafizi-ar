@@ -35,7 +35,7 @@ export class ARDiagnostics extends TrackingMetrics {
     this.xr = 'bilinmiyor';
     if (typeof navigator.xr?.isSessionSupported === 'function') {
       Promise.resolve().then(() => navigator.xr.isSessionSupported('immersive-ar'))
-        .then(supported => { this.xr = supported ? 'var (entegrasyon yok)' : 'yok'; })
+        .then(supported => { this.xr = supported ? 'destekleniyor' : 'yok'; })
         .catch(() => { this.xr = 'sorgulanamadı'; });
     } else this.xr = 'yok';
   }
@@ -56,14 +56,14 @@ export class ARDiagnostics extends TrackingMetrics {
     } else this.frameMs = null;
     this.last = now;
     const g = this.game;
-    const visible = this.enabled && g.mode === 'camera' &&
-      ['playing', 'framing', 'locating', 'calibrating'].includes(g.gameState);
+    const visible = this.enabled && ['camera','xr'].includes(g.mode) &&
+      ['playing', 'framing', 'locating', 'calibrating','xr-placing','xr-lost'].includes(g.gameState);
     this.panel.hidden = !visible;
     if (!visible || now - this.lastDraw < 500) return;
     this.lastDraw = now;
     const s = this.sample ?? {}, v = g.arManager.videoElement;
     this.panel.textContent = [
-      'OpenCV · ' + g.gameState,
+      (g.mode==='xr'?'WebXR · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
       'WebXR: ' + this.xr,
       'RAF: ' + n(this.frameMs ? 1000 / this.frameMs : null, 0) + ' FPS · ' + n(this.frameMs) + ' ms',
       'Kamera: ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '—'),
@@ -75,6 +75,7 @@ export class ARDiagnostics extends TrackingMetrics {
       'İşçi: ' + n(s.workerMs) + ' ms · gidiş/dönüş: ' + n(s.latency) + ' ms',
       'Gecikme ort./maks. (120): ' + n(this.latencies.length ? this.latencies.reduce((a,b)=>a+b,0)/this.latencies.length : null) + '/' + n(this.latencies.length ? Math.max(...this.latencies) : null) + ' ms',
       'Kayıp: ' + this.losses + ' · dönüş: ' + n(this.reacquiredMs) + ' ms',
+      'Render: '+g.renderer.info.render.calls+' çağrı · '+g.renderer.info.render.triangles+' üçgen · '+g.renderer.info.memory.textures+' doku',
       'Mermi: ' + (g.projectiles?.active.length ?? 0) + ' · Birlik: ' + (g.enemyManager?.enemies.length ?? 0) + ' · Fizik: ' + (g.physicsWorld?.bodies.size ?? 0)
     ].join('\n');
   }
