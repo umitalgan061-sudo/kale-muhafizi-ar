@@ -1,4 +1,4 @@
-import { installTableCamera, testMap } from './table-camera.mjs';
+import { installTableCamera, testMap, testWideScan } from './table-camera.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -376,6 +376,7 @@ try {
   assert.equal(await page.evaluate(()=>game.castle.regionMeshes.gate.visible),true);
   await page.goto('http://127.0.0.1:4173/masa.html');
   console.log('Map maximum reprojection error (pixels)', await page.evaluate(testMap));
+  console.log('Wide planar scan (synthetic pixels)',await page.evaluate(testWideScan));
   assert.deepEqual(failed, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);

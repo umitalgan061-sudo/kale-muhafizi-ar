@@ -63,3 +63,6 @@ Fire and poison have bounded localized damage over simulation time; ice slows an
 
 ## Live multi-view planar calibration candidate
 Default camera flow uses live per-frame taps, bounded verified planar atlas, immutable seed-coordinate corners, projected marks, undo and explicit legacy fallback. Added transform tests and real browser synthetic moving-camera calibration. No physical device validation or metric SLAM claim.
+
+## Automatic geometric scanning and wide crop regression candidate
+Background local boundary detection before manual selection; confirmed outline is revalidated in the acceptance frame. Added synthetic larger-than-view surface test. Native/metric accuracy not claimed.

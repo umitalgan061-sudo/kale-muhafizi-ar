@@ -63,7 +63,7 @@ export class TableLock {
   clear() {
     this.epoch++;
     this.pending = null;
-    this.scanPending=null;this.scanning=false;this.scanCount=0;this.scanTiles=0;this.scanCommand=null;
+    this.scanPending=null;this.scanning=false;this.scanCount=0;this.scanTiles=0;this.scanCommand=null;this.scanCandidate=[];
     this.active = false;
     this.game?.diagnostics?.resetTracking();
     this.lastTime = -1;
@@ -114,11 +114,15 @@ export class TableLock {
   }
   beginScan(){this.begin();this.scanning=true;}
   scanTap(point){
-    if(!this.scanning||this.scanPending||this.scanCommand==='tap'||this.scanCommand==='start')return false;
+    if(!this.scanning||this.scanPending||['tap','start','auto'].includes(this.scanCommand))return false;
     return this.queueScan({action:this.scanCount?'tap':'start',point});
   }
+  scanAccept(){
+    if(!this.scanning||this.scanCount||this.scanPending||this.scanCandidate.length!==4||['tap','start','auto'].includes(this.scanCommand))return false;
+    return this.queueScan({action:'auto',candidate:this.scanCandidate});
+  }
   scanUndo(){
-    if(!this.scanning||this.scanPending||!this.scanCount||['tap','start'].includes(this.scanCommand))return false;
+    if(!this.scanning||this.scanPending||!this.scanCount||['tap','start','auto'].includes(this.scanCommand))return false;
     return this.queueScan({action:'undo'});
   }
   queueScan(scan){
@@ -139,10 +143,10 @@ export class TableLock {
   }
   updateScan(now){
     if(this.busy&&performance.now()-this.inFlightAt>6000){this.fail();return;}
-    if(!this.scanning||!this.ready||this.busy||this.scanPending||!this.scanCount||now-this.lastSent<135)return;
+    if(!this.scanning||!this.ready||this.busy||this.scanPending||now-this.lastSent<(this.scanCount?135:500))return;
     const v=this.game.arManager.videoElement;
     if(v.paused||v.currentTime===this.lastTime)return;
-    this.lastTime=v.currentTime;this.queueScan({action:'observe'});
+    this.lastTime=v.currentTime;this.queueScan({action:this.scanCount?'observe':'preview'});
   }
   register(points) {
     this.canvas.hidden = true;
@@ -169,7 +173,7 @@ export class TableLock {
     const g = this.game;
     if(data.type==='scan'||data.type==='scan-complete'){
       if(!this.scanning||g.gameState!=='calibrating')return;
-      this.scanCount=data.count;this.scanTiles=data.tiles;
+      this.scanCount=data.count;this.scanTiles=data.tiles;this.scanCandidate=data.candidate??[];
       g.showScan(data);
       if(data.type==='scan-complete'){
         this.scanning=false;this.active=true;this.lastSent=0;this.streak=0;
