@@ -54,6 +54,37 @@ try {
     assert.deepEqual(unit, [kind, true, true, true, 14]);
     await page.locator('#unit-next').click();
   }
+  // A retry tap must reach the button, even on the draggable preview.
+  await page.route('**/units/shogun.glb', (route) => route.abort(), { times: 1 });
+  await page.selectOption('#unit-picker', 'shogun');
+  await page.waitForSelector('#unit-retry');
+  assert.equal(await page.isDisabled('#unit-pick'), true);
+  await page.locator('#unit-retry').tap();
+  await page.waitForFunction(() => game.armory.actor?.kind === 'shogun');
+  const ids = await page
+    .locator('#unit-picker option')
+    .evaluateAll((options) => options.map((o) => o.value));
+  assert.equal(ids.length, 44);
+  for (const id of ids) {
+    await page.selectOption('#unit-picker', id);
+    await page.waitForFunction((id) => game.armory.actor?.kind === id, id);
+    assert.ok(
+      await page.evaluate(() => {
+        const a = game.armory.actor;
+        return !!(
+          a.mesh.material.normalMap &&
+          a.mesh.material.map &&
+          a.mesh.skeleton.bones.length === 14 &&
+          game.enemyManager.warriors.models.size <= 10
+        );
+      }),
+      id,
+    );
+  }
+  await page.selectOption('#unit-picker', 'han');
+  await page.waitForFunction(() => game.armory.actor?.kind === 'han');
+  await page.locator('#unit-pick').click();
+  assert.equal(await page.locator('#unit-pick').getAttribute('aria-pressed'), 'true');
   await page.locator('#unit-zoom').click();
   assert.equal(await page.locator('#unit-zoom').textContent(), 'Tam boy');
   await page.locator('#armory-close').click();
@@ -68,6 +99,7 @@ try {
   await page.waitForFunction(() => game.gameState === 'paused');
   await page.locator('#resume-btn').click();
   assert.ok(await page.evaluate(() => game.enemyManager.enemies[0].warrior?.mesh.isSkinnedMesh));
+  assert.equal(await page.evaluate(() => game.enemyManager.enemies[0].warrior?.kind), 'han');
   // Use actual pointer events to catch and throw an enemy, then clear the first wave.
   await page.evaluate(() => {
     const em = game.enemyManager;
@@ -99,7 +131,7 @@ try {
   await page.locator('[data-upgrade=force]').click();
   assert.deepEqual(await page.evaluate(() => [game.currentWave, game.defense.blastDamage]), [2, 115]);
   // New gameplay systems run in a real browser: boss wave, boss bar, combos, VFX buffer, best score.
-  const features = await page.evaluate(() => {
+  const features = await page.evaluate(async () => {
     const g = window.game;
     g.gameEngine.startWave(5);
     const em = g.enemyManager;
@@ -107,6 +139,10 @@ try {
       em.spawnTimer = 0;
       em.beforePhysics(0.01);
     }
+    await Promise.all([...em.warriors.pending.values()]);
+    em.update(0);
+    const allLoaded =
+      em.enemies.length === em.total && em.enemies.every((e) => e.warrior?.kind === e.modelId);
     const boss = em.enemies.find((e) => e.kind === 'boss');
     const bossBar = !document.getElementById('boss-bar').hidden;
     const grabbed = boss?.grab('probe', boss.position) ?? null;
@@ -114,6 +150,7 @@ try {
     em.update(0.01);
     g.vfx.update(0.016);
     return {
+      allLoaded,
       boss: Boolean(boss),
       bossBar,
       grabbed,
@@ -122,6 +159,7 @@ try {
       best: document.getElementById('best-display').textContent,
     };
   });
+  assert.equal(features.allLoaded, true);
   assert.equal(features.boss, true);
   assert.equal(features.bossBar, true);
   assert.equal(features.grabbed, false);
@@ -307,7 +345,7 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    'AR_BROWSER_SMOKE_PASS: mobile viewport, four animated rigs, delayed upgrade, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
+    'AR_BROWSER_SMOKE_PASS: mobile viewport, 44 animated rigs, preview cache, picked first attacker, delayed upgrade, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
   );
 } catch (error) {
   const p = browser?.contexts()[0]?.pages()[0];

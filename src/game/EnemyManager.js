@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { Formation, roster } from './roster.js';
 import { Warriors, period, windup } from './Warriors.js';
 import { ENEMY_KINDS, enemyKind, enemyHealth, waveComposition } from '../engine/rules.js';
 const KIND_COLORS = { grunt: 0x9c2e36, runner: 0xcfa333, tank: 0x5a626c, boss: 0x3b1f4f };
 
 const horizontal = (v) => new THREE.Vector3(v.x, 0, v.z);
 export class Enemy {
-  constructor(position, game, wave = 1, index = 0, kind = enemyKind(wave, index)) {
+  constructor(position, game, wave = 1, index = 0, kind = enemyKind(wave, index), modelId = kind) {
     this.game = game;
     this.position = position.clone();
     this.spawn = position.clone();
@@ -23,7 +24,9 @@ export class Enemy {
     this.damage = this.def.damage;
     this.thrownTime = 0;
     this.radius = this.kind === 'boss' ? 0.11 : 0.07;
-    this.warrior = game.enemyManager?.warriors?.create(this.kind);
+    this.modelId = roster[modelId]?.role === this.kind ? modelId : this.kind;
+    const assets = game.enemyManager?.warriors;
+    this.warrior = assets?.create(this.modelId) ?? assets?.create(this.kind);
     this.model = this.warrior ? this.createWarrior() : this.createMesh();
     this.mesh = new THREE.Group();
     this.mesh.add(this.model);
@@ -199,10 +202,15 @@ export class Enemy {
       return;
     }
     const assets = this.game.enemyManager?.warriors;
-    if (!this.warrior && assets?.models.has(this.kind)) {
-      this.releaseFallback();
+    const available = assets?.models.has(this.modelId) ? this.modelId : this.kind;
+    if (this.warrior?.kind !== available && assets?.models.has(available)) {
+      const replacement = assets.create(available);
+      if (this.warrior) {
+        this.warrior.dispose();
+        this.mark.material.dispose();
+      } else this.releaseFallback();
       this.mesh.remove(this.model);
-      this.warrior = assets.create(this.kind);
+      this.warrior = replacement;
       this.model = this.createWarrior();
       this.mesh.add(this.model);
       this.legs = this.arms = null;
@@ -330,9 +338,15 @@ export class EnemyManager {
     this.spawned = 0;
     this.total = 0;
     this.spawnTimer = 0;
+    this.formation = new Formation();
+    this.lineup = [];
   }
   async init() {
-    this.warriors = new Warriors();
+    // Several models may finish loading between two animation frames.
+    // Keep each one until its temporary stand-in can be swapped out.
+    this.warriors = new Warriors((id) =>
+      this.enemies.some((e) => !e.isDead && e.modelId === id && e.warrior?.kind !== id),
+    );
     const loaded = this.warriors.prepare();
     // Don't block access to the camera or a practice game on slow connections.
     let timer;
@@ -344,8 +358,17 @@ export class EnemyManager {
     ]);
     clearTimeout(timer);
   }
+  prepareNext() {
+    // Keep player choices ready while they wait for their first eligible wave.
+    const next = this.lineup.slice(this.spawned, this.spawned + 3);
+    const boss = this.lineup.at(-1);
+    if (roster[boss]?.role === 'boss' && this.spawned < this.lineup.length) next.push(boss);
+    this.warriors?.anticipate([...new Set([...next, ...Object.values(this.formation.selected)])]);
+  }
   startWave(wave) {
     this.reset();
+    this.lineup = this.formation.wave(wave);
+    this.prepareNext();
     const c = waveComposition(wave);
     this.total = c.total;
     this.spawnInterval = c.interval;
@@ -367,15 +390,17 @@ export class EnemyManager {
           this.game.currentWave,
           this.spawned,
           kind,
+          this.lineup[this.spawned],
         );
       this.enemies.push(enemy);
       this.spawned++;
+      this.prepareNext();
       this.spawnTimer = kind === 'boss' ? this.spawnInterval * 2 : this.spawnInterval;
       if (kind === 'boss') {
         this.game.audioManager.playBossSpawn?.();
         this.game.uiManager?.updateBossHealth?.(enemy.health, enemy.maxHealth);
         this.game.uiManager?.showToast?.(
-          'Dev saldırıyor! Üzerine dokun veya elinle savur.',
+          roster[enemy.modelId].name + ' saldırıyor! Üzerine dokun veya asker fırlat.',
           'warning',
           3800,
         );
@@ -421,6 +446,8 @@ export class EnemyManager {
     return this.total > 0 && this.spawned === this.total && this.enemies.length === 0;
   }
   reset() {
+    this.lineup = [];
+    this.warriors?.anticipate([]);
     for (const e of this.enemies) e.cleanup();
     this.enemies = [];
     this.total = 0;
