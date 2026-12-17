@@ -131,7 +131,11 @@ export class SurfaceTracker {
   hitDistance(enemy, position) {
     const start = enemy.position;
     let end;
-    if (this.game.mode === 'camera') {
+    if(this.game.mode==='xr'){
+      const xr=this.game.xrWorld;
+      const p=start.clone().add(new THREE.Vector3(0,.16*enemy.def.scale,0)).applyMatrix4(xr.arena).applyMatrix4(xr.viewProjection);
+      end=this.screenToTableWorld((1+p.x)*innerWidth/2,(1-p.y)*innerHeight/2)??start;
+    } else if (this.game.mode === 'camera') {
       const p = start.clone();
       p.y += 0.16 * enemy.def.scale;
       p.project(this.trackedCamera);
@@ -151,6 +155,7 @@ export class SurfaceTracker {
   }
   screenToTableWorld(x, y) {
     if (!this.isCalibrated) return null;
+    if(this.game.mode==='xr')return this.game.xrWorld.screenPoint(x,y,innerWidth,innerHeight);
     if (this.game.mode === 'camera') {
       const m = this.trackedCamera.projectionMatrix.elements;
       const u = (2 * x) / innerWidth - 1,

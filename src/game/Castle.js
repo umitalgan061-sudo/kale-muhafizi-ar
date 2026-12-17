@@ -135,7 +135,7 @@ export class Castle {
     this.refreshBoard();
   }
   refreshBoard(){
-    this.board.visible=this.mesh.visible&&(this.game.mode!=='camera'||this.showBoard);
+    this.board.visible=this.mesh.visible&&this.game.mode!=='xr'&&(this.game.mode!=='camera'||this.showBoard);
     this.board.material.opacity=this.game.mode==='camera'?.32:1;
   }
   update(dt) {

@@ -97,3 +97,6 @@ Node.js 24 ile `npm ci`, ardından `npm run dev`. Kamera için HTTPS veya localh
 - Tarayıcı testi hareketli sanal kamerayla yüzeyin kaybolması, fayans zeminin reddi, farklı açıdan geri dönüş ve skor korumasını sınar. Baskı haritası testinde 4,5 kat büyütme, kısmi örtülme, parlaklık değişimi, merkez kadraj dışındayken takip ve farklı açılardan geri dönüş sınanır. Bu değerler sanal görüntüye aittir. Oyun testlerinde bazı dalgalar hızlandırılır. Fiziksel Android ve iOS cihazlarda arka kamera, parmak algılama, gecikme ve ışık koşulları ayrıca kontrol edilmelidir.
 
 İlk aktarım [Hafize PR #1151](https://github.com/umitalgan061-sudo/hafize/pull/1151) üzerinden yapılmıştır. Kaynak commit `69ce839c1e44d7d044d7d382730737ebc7a45014`.
+
+## Deneysel WebXR
+Destekleyen cihazlarda ana menüde WebXR ile oyna seçeneği belirir. 75 × 50 cm veya daha geniş yatay bir masa seç; yeşil halka sabitlenince Bu noktaya kur düğmesine bas. Dokunarak oyna. WebXR destekliyse gerçek anchor, değilse oturuma ait yerel koordinat sabitlemesi kullanılır. Oturum kapanınca yeniden yerleştirmen gerekir. Fiziksel masa kimliği ve boyutları doğrulanmaz. WebXR açılamazsa Kamerayla oyna seçeneği aynen kullanılabilir. Fiziksel telefon doğrulaması henüz yapılmadı.

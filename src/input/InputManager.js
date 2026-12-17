@@ -32,7 +32,7 @@ export class InputManager {
       this.pointers.set(id, { id, position: p, velocity, pinch: true, open: false, at: now });
       if (down) {
         this.interact(this.pointers.get(id));
-        if (e.isTrusted) this.game.renderer.domElement.setPointerCapture?.(e.pointerId);
+        if (e.isTrusted) try{this.game.renderer.domElement.setPointerCapture?.(e.pointerId);}catch{}
       }
     };
     window.addEventListener('pointerdown', (e) => pointer(e, true), { signal });

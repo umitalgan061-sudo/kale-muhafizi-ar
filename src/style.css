@@ -926,3 +926,11 @@ a {
 /* Local, opt-in measurements; never intercept game input. */
 #ar-diagnostics { position: fixed; z-index: 8; top: max(102px, env(safe-area-inset-top)); left: 8px; margin: 0; padding: 7px 9px; color: #f3f8ff; background: rgba(8,20,35,.88); border-radius: 8px; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; max-width: calc(100vw - 16px); pointer-events: none; }
 #ar-diagnostics[hidden] { display: none !important; }
+
+/* WebXR uses the immersive compositor; the HTML overlay is transparent. */
+body.xr-mode {background:transparent;}
+body.xr-mode:has(#xr-panel:not([hidden])) #canvas-container,body.xr-mode #canvas-container {display:block!important;transform:none;}
+body.xr-mode #canvas-container canvas {width:100%!important;height:100%!important;transform:none!important;}
+#xr-panel {position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94vw,460px);background:#0b1c32ee;border:1px solid var(--line);border-radius:14px;padding:12px;z-index:25;text-align:center;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;}
+#xr-message {width:100%;font-size:.9rem;}
+body.xr-mode #xr-panel:not([hidden])~#hud {pointer-events:none;}
