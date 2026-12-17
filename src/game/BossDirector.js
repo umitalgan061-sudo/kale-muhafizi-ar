@@ -31,7 +31,7 @@ export class BossDirector {
   if(['fire','arcane','rock','burn'].includes(a.kind)&&g.projectiles){
    g.projectiles.launch(a.kind==='burn'?'fire':a.kind,e.position,damage);return;
   }
-  g.damageCastle(damage);g.audioManager.playCastleHit();
+  g.damageCastle(damage,e.siegeRegion??g.castle?.regions.target(e.position));g.audioManager.playCastleHit();
   g.vfx?.burst(e.position,a.kind==='pulse'?0xe4bd7f:0xb8a07a,a.kind==='pulse'?28:18,.8);
   g.vfx?.shakeCastle(.018);
  }

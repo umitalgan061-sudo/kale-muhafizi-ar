@@ -316,6 +316,10 @@ try {
   await page.locator('#resume-btn').click();
   await page.waitForFunction(() => game.gameState === 'playing');
   await page.locator('#pause-btn').click();
+  await page.locator('#board-toggle').click();
+  assert.equal(await page.evaluate(()=>game.castle.board.visible),false);
+  await page.locator('#board-toggle').click();
+  assert.equal(await page.evaluate(()=>game.castle.board.visible),true);
   await page.locator('#overview-toggle').click();
   assert.equal(await page.locator('#overview-toggle').getAttribute('aria-pressed'), 'false');
   await page.locator('#pause-practice').click();
@@ -339,6 +343,12 @@ try {
   assert.match(await page.locator('#camera-status').textContent(), /izin/i);
   await page.locator('#practice-btn').click();
   await page.waitForFunction(() => game.gameState === 'playing');
+  await page.evaluate(()=>game.damageCastle(12,'gate'));
+  assert.equal(await page.evaluate(()=>game.castle.regions.hp.gate),0);
+  assert.equal(await page.evaluate(()=>game.castle.regionMeshes.gate.visible),false);
+  assert.equal(await page.evaluate(()=>Math.round(game.castle.regions.total)),88);
+  await page.evaluate(()=>game.repairCastle(100));
+  assert.equal(await page.evaluate(()=>game.castle.regionMeshes.gate.visible),true);
   await page.goto('http://127.0.0.1:4173/masa.html');
   console.log('Map maximum reprojection error (pixels)', await page.evaluate(testMap));
   assert.deepEqual(failed, []);

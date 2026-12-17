@@ -56,6 +56,9 @@ export class UIManager {
   updateCastleHealth(n, max) {
     progress('castle-health', 'castle-health-fill', (100 * n) / max);
     el('castle-health').dataset.label = 'Kale ' + Math.ceil(n);
+    if(this.game.castle?.regions){const r=this.game.castle.regions;
+      el('castle-health').title=Object.entries(r.hp).map(([id,h])=>id+': '+Math.ceil(h)).join(' · ');
+    }
     el('castle-health-fill').style.background = n > 60 ? '#69dbac' : n > 30 ? '#ffc458' : '#ff686c';
   }
   updateBossHealth(n, max) {
