@@ -109,6 +109,8 @@ export class KaleMuhafiziAR {
     bind('camera-allow-btn', () => this.requestCamera());
     bind('xr-start',()=>this.requestXR());
     bind('xr-place',()=>this.xrWorld.requestPlacement());
+    bind('xr-mode-toggle',()=>this.xrWorld.toggleCornerMode());
+    bind('xr-undo',()=>this.xrWorld.undoCorner());
     bind('xr-exit',()=>this.returnToMenu());
     bind('practice-btn', () => this.practice());
     bind('guide-btn', () => el('guide').showModal());
@@ -216,7 +218,7 @@ export class KaleMuhafiziAR {
     this.tableLock.dispose();this.arManager.stop();this.handTracker.stopTracking();this.surfaceTracker.reset();
     this.audioManager.resumeAll();document.body.classList.add('xr-mode');
     el('camera-status').textContent='WebXR oturumu açılıyor…';
-    if(!await this.xrWorld.start(document.body)){
+    if(!await this.xrWorld.start(document.body,{corners:true})){
       if(epoch!==this.generation)return;
       this.returnToMenu();
       el('camera-status').textContent='WebXR açılamadı. Kamerayla oyna seçeneğini kullanabilirsin.';
@@ -227,6 +229,12 @@ export class KaleMuhafiziAR {
     el('xr-message').textContent=message;
     el('xr-place').hidden=this.gameState!=='xr-placing';
     el('xr-place').disabled=!canPlace;
+    const placing=this.gameState==='xr-placing'&&!this.xrWorld.placed;
+    el('xr-place').hidden=!placing;
+    el('xr-place').textContent=this.xrWorld.cornerMode?'Köşeyi seç':'Bu noktaya kur';
+    el('xr-mode-toggle').hidden=!placing;
+    el('xr-mode-toggle').textContent=this.xrWorld.cornerMode?'Hızlı yerleştirme':'Dört köşe seç';
+    el('xr-undo').hidden=!placing||!this.xrWorld.cornerMode||!this.xrWorld.corners.length;
   }
   xrEnded(){
     if(this.gameState==='disposed')return;

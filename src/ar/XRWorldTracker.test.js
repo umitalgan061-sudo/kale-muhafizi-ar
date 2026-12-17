@@ -56,6 +56,9 @@ test('mock immersive session: starts once, places, freezes on lost pose, resumes
   loop(0,frame);loop(16,frame);loop(32,frame);t.requestPlacement();
   loop(48,frame);await Promise.resolve();loop(64,frame);loop(80,frame);
   assert.equal(t.status,'anchor');assert.equal(t.ready,true);assert.equal(g.gameState,'playing');assert.ok(simulated>0);
+  const beforeAway=simulated;cam.lookAt(0,1,3);cam.updateMatrixWorld(true);loop(84,frame);
+  assert.equal(t.worldReady,true);assert.equal(t.ready,false);assert.equal(g.scene.visible,true);assert.equal(simulated,beforeAway);
+  cam.lookAt(0,0,0);cam.updateMatrixWorld(true);loop(88,frame);assert.equal(g.gameState,'playing');
   const before=simulated;tracking=false;loop(96,frame);assert.equal(g.gameState,'xr-lost');assert.equal(simulated,before);assert.equal(g.scene.visible,false);
   tracking=true;loop(112,frame);loop(128,frame);assert.equal(g.gameState,'playing');assert.ok(simulated>before);
   ref.dispatchEvent(new Event('reset'));loop(144,frame);assert.equal(t.ready,false);
