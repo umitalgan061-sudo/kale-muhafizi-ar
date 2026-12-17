@@ -79,7 +79,8 @@ export class InputManager {
         performance.now() - this.lastHit > 350 &&
         this.game.handPower >= 12
       ) {
-        if (this.game.enemyManager.swipe(s.position, s.velocity.clone().multiplyScalar(1.4))) {
+        if (this.game.projectiles?.deflect(s.position, s.velocity) ||
+          this.game.enemyManager.swipe(s.position, s.velocity.clone().multiplyScalar(1.4))) {
           this.lastHit = performance.now();
           this.game.useHandPower(12);
           this.game.audioManager.playPunchHit();

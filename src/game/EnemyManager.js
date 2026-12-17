@@ -27,6 +27,9 @@ export class Enemy {
     this.radius = this.kind === 'boss' ? 0.11 : 0.07;
     this.modelId = roster[modelId]?.role === this.kind ? modelId : this.kind;
     this.combat = combatProfile(this.modelId);
+    this.health = this.maxHealth = Math.round(this.health * this.combat.health);
+    this.speed *= this.combat.speed;
+    this.damage *= this.combat.damage;
     const assets = game.enemyManager?.warriors;
     this.warrior = assets?.create(this.modelId) ?? assets?.create(this.kind);
     this.model = this.warrior ? this.createWarrior() : this.createMesh();
@@ -167,7 +170,7 @@ export class Enemy {
     }
     const v = this.rigid.linvel();
     const ranged = this.combat.projectile && this.game.projectiles;
-    const attackRange = ranged ? this.combat.range : (this.kind === 'boss' ? 0.31 : 0.27);
+    const attackRange = this.combat.range;
     if (dist < attackRange) {
       if (this.state !== 'attacking')
         this.attackCooldown = Math.max(this.attackCooldown, windup(this.kind));
@@ -278,14 +281,14 @@ export class Enemy {
     const v = velocity
       .clone()
       .clampLength(0, 3)
-      .multiplyScalar(this.kind === 'boss' ? 0.3 : 1);
+      .multiplyScalar((this.kind === 'boss' ? 0.3 : 1) / this.combat.mass);
     this.rigid.setLinvel({ x: v.x, y: this.kind === 'boss' ? 0.35 : 0.85, z: v.z }, true);
     this.game.vfx?.burst(this.position, 0xffb347, 8, 0.6);
     this.takeDamage(damage);
   }
   takeDamage(amount) {
     if (this.isDead) return;
-    this.health -= Math.max(0, amount);
+    this.health -= Math.max(0, amount) * (1 - this.combat.armor);
     if (this.kind === 'boss')
       this.game.uiManager?.updateBossHealth?.(Math.max(0, this.health), this.maxHealth);
     if (this.health <= 0) this.die();

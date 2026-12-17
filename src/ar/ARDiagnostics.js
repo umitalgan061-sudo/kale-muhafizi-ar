@@ -3,7 +3,8 @@
 export class TrackingMetrics {
   constructor() { this.resetTracking(); }
   resetTracking() {
-    this.features = null; this.sample = null; this.losses = 0;
+    this.features = null; this.sample = null; this.losses = 0; this.keyframes = 0;
+    this.latencies = [];
     this.lostAt = null; this.reacquiredMs = null; this.locked = false;
   }
   registered(data) { this.features = data.features ?? null; }
@@ -14,8 +15,10 @@ export class TrackingMetrics {
   }
   verified(data, now, latency, stable) {
     this.features = data.features ?? this.features;
+    this.keyframes = data.keyframes ?? this.keyframes;
+    if (Number.isFinite(latency)) { this.latencies.push(latency); if (this.latencies.length>120) this.latencies.shift(); }
     this.sample = { matches: data.matches ?? null, candidates: data.candidates ?? null,
-      support: data.support ?? null, residualPx: data.residualPx ?? null,
+      support: data.support ?? null, residualPx: data.residualPx ?? null, inlierRatio: data.inlierRatio ?? null,
       workerMs: data.workerMs ?? null, latency };
     if (stable) {
       if (this.lostAt !== null) { this.reacquiredMs = now - this.lostAt; this.lostAt = null; }
@@ -67,10 +70,12 @@ export class ARDiagnostics extends TrackingMetrics {
       'Referans: ' + n(this.features,0) + ' nokta',
       'Doğrulanan: ' + n(s.matches,0) + '/' + n(s.candidates,0),
       'Görsel destek: ' + n(s.support == null ? null : s.support * 100,0) + '%',
+      'Geometrik uyum: ' + n(s.inlierRatio == null ? null : s.inlierRatio * 100,0) + '% · Ek referans: ' + this.keyframes,
       'Uyum hatası: ' + n(s.residualPx,2) + ' işçi px',
       'İşçi: ' + n(s.workerMs) + ' ms · gidiş/dönüş: ' + n(s.latency) + ' ms',
+      'Gecikme ort./maks. (120): ' + n(this.latencies.length ? this.latencies.reduce((a,b)=>a+b,0)/this.latencies.length : null) + '/' + n(this.latencies.length ? Math.max(...this.latencies) : null) + ' ms',
       'Kayıp: ' + this.losses + ' · dönüş: ' + n(this.reacquiredMs) + ' ms',
-      'Mermi: ' + (g.projectiles?.active.length ?? 0)
+      'Mermi: ' + (g.projectiles?.active.length ?? 0) + ' · Birlik: ' + (g.enemyManager?.enemies.length ?? 0) + ' · Fizik: ' + (g.physicsWorld?.bodies.size ?? 0)
     ].join('\n');
   }
 }
