@@ -38,6 +38,26 @@ try {
   });
   await page.goto('http://127.0.0.1:4173/');
   await page.waitForFunction(() => window.game?.gameState === 'permission', {}, { timeout: 30000 });
+  await page.waitForFunction(() => game.enemyManager.warriors.models.size === 4);
+  await page.locator('#armory-btn').click();
+  for (const kind of ['grunt', 'runner', 'tank', 'boss']) {
+    const unit = await page.evaluate(() => {
+      const a = game.armory.actor;
+      return [
+        a.kind,
+        a.mesh.isSkinnedMesh,
+        !!a.mesh.material.normalMap,
+        !!a.mesh.material.map,
+        a.mesh.skeleton.bones.length,
+      ];
+    });
+    assert.deepEqual(unit, [kind, true, true, true, 14]);
+    await page.locator('#unit-next').click();
+  }
+  await page.locator('#unit-zoom').click();
+  assert.equal(await page.locator('#unit-zoom').textContent(), 'Tam boy');
+  await page.locator('#armory-close').click();
+  await page.waitForSelector('#canvas-container canvas', { state: 'attached' });
   await page.locator('#practice-btn').click();
   await page.waitForFunction(
     () => window.game?.gameState === 'playing' && window.game.enemyManager.spawned >= 1,
@@ -47,6 +67,7 @@ try {
   await page.locator('#pause-btn').click();
   await page.waitForFunction(() => game.gameState === 'paused');
   await page.locator('#resume-btn').click();
+  assert.ok(await page.evaluate(() => game.enemyManager.enemies[0].warrior?.mesh.isSkinnedMesh));
   // Use actual pointer events to catch and throw an enemy, then clear the first wave.
   await page.evaluate(() => {
     const em = game.enemyManager;
@@ -73,6 +94,8 @@ try {
     }
     for (const e of em.enemies) e.die();
   });
+  await page.waitForFunction(() => game.gameEngine.nextWaveIn !== null && game.gameState === 'playing');
+  assert.equal(await page.locator('#upgrade').isVisible(), false);
   await page.locator('[data-upgrade=force]').click();
   assert.deepEqual(await page.evaluate(() => [game.currentWave, game.defense.blastDamage]), [2, 115]);
   // New gameplay systems run in a real browser: boss wave, boss bar, combos, VFX buffer, best score.
@@ -284,7 +307,7 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    'AR_BROWSER_SMOKE_PASS: mobile viewport, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
+    'AR_BROWSER_SMOKE_PASS: mobile viewport, four animated rigs, delayed upgrade, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
   );
 } catch (error) {
   const p = browser?.contexts()[0]?.pages()[0];

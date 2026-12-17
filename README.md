@@ -22,9 +22,24 @@ OpenCV.js ayrı bir iş parçacığında, seçilen yüzeydeki noktaları kareler
 
 Bu yöntem düz bir yüzeyi görsel olarak takip eder. Kamera görüşü dışındaki odanın üç boyutlu haritasını oluşturmaz. Çok eğik açı, hızlı hareket, parlama, bulanıklık veya yüzeyin örtülmesi takibi kesebilir. Önce yüzeyin ayırt edici bir bölümünü göster, gerekirse biraz geri çekil. Gerekirse **Alanı yeniden seç** ile ilerlemeyi koruyarak yeni bir referans oluştur. Baskılı haritayı oynatırsan alan da onunla hareket eder.
 
+## Saldırganlar
+
+Ana menüden **Saldırganlar** ekranını aç. Oklar karakteri değiştirir. Modeli sürükleyerek döndür, **Yakınlaş** ile zırhını incele. Bu ekran kamera izni istemez.
+
+Aşağıdaki Mint modelleri [CC0](https://creativecommons.org/publicdomain/zero/1.0/) ile sunulmuştur. Oyun için geometri ve dokular küçültüldü, eklem ağırlıklarıyla 14 kemikli iskeletler eklendi. Meshopt ve WebP ile sıkıştırılan GLB dosyaları aynı siteden yüklenir. Hareketler oyun saatinden ve her askerin kendi durumundan hesaplanır. Dosya yüklenemezse basit karakterle oynamaya devam edebilirsin.
+
+| Birlik | İlk dalga | Kaynak |
+|---|---|---|
+| Mızrakçı | 1 | [Medieval Turkish Warrior](https://mint.gg/free-3d-models/medieval-turkish-warrior) |
+| Gece avcısı | 2 | [Dark Elf Warrior](https://mint.gg/free-3d-models/dark-elf-warrior) |
+| Zırhlı şövalye | 3 | [Medieval Knight Character](https://mint.gg/free-3d-models/medieval-knight-character) |
+| Demir Dev | 5 | [Armored Skeleton Knight](https://mint.gg/free-3d-models/armored-skeleton-knight) |
+
 ## Mücadele
 
-- Koşucular ikinci, ağır birlikler üçüncü dalgada katılır. Beşinci dalganın sonunda Dev'i yenmek zafer getirir. Ardından istersen sonsuz modda devam et. Her beşinci dalgada yeni bir Dev gelir.
+- İlk dalgada 8 mızrakçı yaklaşık 2 saniye arayla gelir. Son düşman yenilince dalga sonucu görünür. Güçlendirme seçenekleri 2,5 saniye sonra açılır. Oyun durduğunda veya masa kaybolduğunda bu süre de durur.
+
+- Gece avcıları ikinci, zırhlı şövalyeler üçüncü dalgada katılır. Beşinci dalganın sonunda Dev'i yenmek zafer getirir. Ardından istersen sonsuz modda devam et. Her beşinci dalgada yeni bir Dev gelir.
 - İlk dört dalga sonunda sur dayanıklılığı, şok dalgası hasarı veya enerji yenilenmesi arasından birini güçlendir. Geliştirmeler o oyun boyunca geçerlidir.
 - Hasarsız dalgada bonus %50 artar. Her dalga sonunda kale en fazla 12 can onarır. 2,2 saniye içindeki ardışık yenilgiler kombo çarpanını 3 kata kadar çıkarır.
 - Duraklatmak için sağ üstteki düğmeyi veya Esc tuşunu kullan. Ses ana menüden ve duraklatma ekranından değiştirilebilir.

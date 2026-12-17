@@ -81,6 +81,17 @@ test('four upgrade breaks, victory once and an endless sixth wave', () => {
     g.gameState = 'playing';
     engine.startWave(wave);
     engine.update(0.02);
+    if (wave < 5) {
+      assert.equal(g.gameState, 'playing');
+      engine.update(2.4);
+      assert.equal(choices, wave - 1);
+      g.gameState = 'paused';
+      engine.update(15);
+      assert.equal(choices, wave - 1);
+      g.gameState = 'playing';
+      engine.update(0.11);
+      assert.equal(choices, wave);
+    }
     engine.update(0.02);
   }
   assert.equal(choices, 4);

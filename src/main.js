@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Armory } from './ui/Armory.js';
 import { GameEngine } from './engine/GameEngine.js';
 import { TableGuide } from './ui/TableGuide.js';
 import { TableLock } from './ar/TableLock.js';
@@ -71,6 +72,7 @@ export class KaleMuhafiziAR {
       }
       this.tableLock = new TableLock(this);
       this.tableGuide = new TableGuide(this);
+      this.armory = new Armory(this);
       this.handTracker = new HandTracker(this);
       this.setupEvents();
       this.uiManager.updateBest(this.best);
@@ -452,6 +454,7 @@ export class KaleMuhafiziAR {
     if (this.gameState === 'disposed') return;
     this.raf = requestAnimationFrame((n) => this.animate(n));
     if (document.hidden) return;
+    if (this.armory.dialog.open) return this.armory.update(t);
     if (this.mode === 'camera' && ['playing', 'framing', 'locating'].includes(this.gameState)) {
       this.tableLock.update(t);
       if (['playing', 'framing'].includes(this.gameState)) this.tableGuide.update(t);
@@ -483,6 +486,7 @@ export class KaleMuhafiziAR {
     );
   }
   onResize() {
+    if (this.armory.dialog.open) return this.armory.resize();
     this.sizeCanvas();
     if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) {
       this.practiceSurface();
@@ -566,6 +570,8 @@ export class KaleMuhafiziAR {
     this.handTracker.cleanup();
     this.arManager.cleanup();
     this.enemyManager.reset();
+    this.armory.clear();
+    this.enemyManager.warriors.dispose();
     this.vfx.cleanup();
     this.physicsWorld.cleanup();
     this.audioManager.cleanup();
