@@ -50,7 +50,7 @@ self.onmessage = ({ data }) => {
       if (!pose) return { type: 'lost', features: model.features.length, keyframes: model.keyframes.length };
       return { type: 'pose', points: pose.map(([x, y]) => ({ x: x / width, y: y / height })), ...model.metrics };
     });
-    self.postMessage({ ...result, epoch, workerMs: performance.now() - started });
+    self.postMessage({ ...result, epoch, width, height, workerMs: performance.now() - started });
   } catch (e) {
     self.postMessage({ type: 'error', epoch: data.epoch, reason: String(e).slice(0, 200) });
   }
@@ -470,6 +470,13 @@ function scanQuad(points){
  const turns=points.map((a,i)=>{const b=points[(i+1)%4],c=points[(i+2)%4];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);});
  return Math.min(...turns)>100&&Math.max(...turns)<Math.min(...turns)*20;
 }
+function insideScanQuad(p,quad,margin=0){
+ if(!p.every(Number.isFinite)||!scanQuad(quad))return false;
+ return quad.every((a,i)=>{
+  const b=quad[(i+1)%4],dx=b[0]-a[0],dy=b[1]-a[1];
+  return (dx*(p[1]-a[1])-dy*(p[0]-a[0]))/Math.hypot(dx,dy)>margin;
+ });
+}
 function tileQuad(gray,first){
  const w=gray.cols,h=gray.rows;
  const x=first?Math.max(w*.04,first[0]+w*.025):w*.20;
@@ -540,21 +547,26 @@ class PlanarScan{
     return {...this.result(gray,h,'complete'),type:'scan-complete'};
    }
   }
-  // Expand only while the user is scanning and strong overlapping evidence
-  // exists over several frames. No disconnected frame can create a new tile.
-  if(!this.finished&&keyframeQuality(metrics)){
-   this.stable++;
-   const now=performance.now(),center=project(inv,[gray.cols/2,gray.rows/2]);
-   if(this.stable>=3&&now-this.lastLearn>1400&&center.every(Number.isFinite)&&
-     this.tiles.every(t=>distance(t.center,center)>Math.min(gray.cols,gray.rows)*.23)){
-    const quad=tileQuad(gray,null),support=this.tiles[located.i].table.to??[];
-    if(quad&&support.filter(([x,y])=>x>quad[0][0]&&x<quad[2][0]&&y>quad[0][1]&&y<quad[2][1]).length>=18){
-     this.lastLearn=now;
-     if(this.addTile(gray,quad,h))this.stable=0;
-    }
-   }
-  }else this.stable=0;
+  this.learnTile(gray,located);
   return this.result(gray,h,'ok');
+ }
+ // Continue refining during active gameplay, but never extend the selected
+ // game boundary. A new tile must lie within it and overlap verified pixels.
+ learnTile(gray,located){
+  if(!located||!keyframeQuality(located.metrics)){this.stable=0;return;}
+  if(this.tiles.length>=SCAN_TILES)return;
+  this.stable++;
+  const {h}=located,inv=inverse3(h),now=performance.now();
+  if(!inv)return;
+  const center=project(inv,[gray.cols/2,gray.rows/2]);
+  if(this.stable<3||now-this.lastLearn<=1400||!center.every(Number.isFinite)||
+    !this.tiles.every(t=>distance(t.center,center)>Math.min(gray.cols,gray.rows)*.23))return;
+  const quad=tileQuad(gray,null),support=this.tiles[located.i].table.to??[];
+  if(!quad)return;
+  if(this.finished&&!quad.every(q=>insideScanQuad(project(inv,q),this.corners,4)))return;
+  if(support.filter(([x,y])=>x>quad[0][0]&&x<quad[2][0]&&y>quad[0][1]&&y<quad[2][1]).length<18)return;
+  this.lastLearn=now;
+  if(this.addTile(gray,quad,h)){this.stable=0;this.metrics.keyframes=this.tiles.length-1;}
  }
  result(gray,h,status){
   return {type:'scan',status,count:this.corners.length,tiles:this.tiles.length,
@@ -562,7 +574,8 @@ class PlanarScan{
    ...this.metrics};
  }
  track(gray){
-  const located=this.locate(gray);if(!located||!this.finished)return null;
+  const located=this.locate(gray);if(!located||!this.finished){this.stable=0;return null;}
+  this.learnTile(gray,located);
   const quad=this.corners.map(p=>project(located.h,p));
   return quad.every(p=>p.every(Number.isFinite))?quad:null;
  }

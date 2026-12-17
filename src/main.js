@@ -583,7 +583,12 @@ export class KaleMuhafiziAR {
     if (this.mode === 'practice' && this.surfaceTracker.isCalibrated) {
       this.practiceSurface();
       this.renderer.render(this.scene, this.camera);
-    } else if (this.gameState === 'calibrating' && (this.corners.length||!this.legacyCalibration)) {
+    } else if(this.gameState==='calibrating'&&!this.legacyCalibration){
+      // The atlas uses its own seed coordinates, not the current viewport.
+      // Keep previous selections when the phone changes orientation.
+      el('calibration-marks').replaceChildren();el('corner-lines').setAttribute('points','');
+      el('calibration-accept').hidden=true;this.tableLock.refreshScan();
+    } else if (this.gameState === 'calibrating' && this.corners.length) {
       this.beginCalibration(this.restoring);
     } else if (this.mode === 'camera' && this.tableLock.active) {
       if (['playing', 'framing'].includes(this.gameState)) this.lockLost();
