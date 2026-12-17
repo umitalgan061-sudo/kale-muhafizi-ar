@@ -9,6 +9,9 @@ export class TableLock {
     this.canvas = el('snapshot');
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true, alpha: false });
     this.epoch = 0;
+    this.busy = false;
+    this.inFlightEpoch = null;
+    this.inFlightAt = 0;
   }
   begin() {
     this.clear();
@@ -20,19 +23,7 @@ export class TableLock {
       };
       worker.onmessage = ({ data }) => {
         if (this.worker !== worker) return;
-        if (data.type === 'ready') {
-          clearTimeout(this.timer);
-          this.ready = true;
-          if (this.pending) this.send(this.pending);
-          return;
-        }
-        if (data.epoch !== undefined && data.epoch !== this.epoch) return;
-        this.busy = false;
-        if (data.type === 'error') {
-          this.fail();
-          return;
-        }
-        this.receive(data);
+        this.handleMessage(data);
       };
       const runtime = import.meta.env.DEV
         ? 'node_modules/@techstark/opencv-js/dist/opencv.js'
@@ -43,10 +34,34 @@ export class TableLock {
       this.fail();
     }
   }
+  // Invalidating a pose must not release the worker's actual in-flight slot.
+  // Otherwise repeated resize/reacquire events queue frames and increase latency.
+  handleMessage(data) {
+    if (data.type === 'ready') {
+      clearTimeout(this.timer);
+      this.ready = true;
+      this.flushRegistration();
+      return;
+    }
+    if (!this.busy || data.epoch !== this.inFlightEpoch) return;
+    this.busy = false;
+    this.inFlightEpoch = null;
+    if (data.epoch === this.epoch) {
+      if (data.type === 'error') {
+        this.fail();
+        return;
+      }
+      this.receive(data);
+    }
+    this.flushRegistration();
+  }
+  flushRegistration() {
+    if (this.ready && !this.busy && this.pending) this.send(this.pending);
+  }
   clear() {
     this.epoch++;
     this.pending = null;
-    this.active = this.busy = false;
+    this.active = false;
     this.lastTime = -1;
     this.lastSent = this.confirmed = this.streak = 0;
     this.canvas.hidden = true;
@@ -59,6 +74,8 @@ export class TableLock {
     this.worker?.terminate();
     this.worker = null;
     this.ready = false;
+    this.busy = false;
+    this.inFlightEpoch = null;
     this.clear();
   }
   fail() {
@@ -96,15 +113,17 @@ export class TableLock {
     this.pending = points;
     this.game.gameState = 'locating';
     el('tracking-message').textContent = 'Masa ayrıntıları eşleştiriliyor…';
-    if (this.ready) this.send(points);
+    this.flushRegistration();
   }
   send(points) {
+    if (this.busy || !this.ready) return;
     try {
       const { width, height } = this.canvas;
       const rgba = this.ctx.getImageData(0, 0, width, height).data.buffer;
       this.busy = true;
       this.pending = null;
-      this.lastSent = performance.now();
+      this.lastSent = this.inFlightAt = performance.now();
+      this.inFlightEpoch = this.epoch;
       this.worker.postMessage({ width, height, rgba, points, epoch: this.epoch }, [rgba]);
     } catch {
       this.fail();
@@ -128,6 +147,8 @@ export class TableLock {
     if (
       data.type !== 'pose' ||
       performance.now() - this.lastSent > TIMEOUT ||
+      !Array.isArray(data.points) ||
+      data.points.length !== 4 ||
       !g.surfaceTracker.updatePose(data.points, this.streak > 0)
     ) {
       this.streak = 0;
@@ -137,7 +158,7 @@ export class TableLock {
     }
     this.confirmed = performance.now();
     this.streak++;
-    if (!inFrame(g.surfaceTracker.trackingCenter, g.gameState === 'framing')) {
+    if (!g.surfaceTracker.trackingCenter || !inFrame(g.surfaceTracker.trackingCenter, g.gameState === 'framing')) {
       if (g.gameState === 'locating' && (!g.restoring || this.streak < 2))
         el('tracking-message').textContent = 'Masa bulundu. Merkezi kadraja al.';
       else g.guideToCastle();
@@ -149,10 +170,9 @@ export class TableLock {
     this.lastTime = -1;
     this.lastSent = 0;
     this.epoch++;
-    this.busy = false;
   }
   update(now) {
-    if (this.busy && performance.now() - this.lastSent > 6000) {
+    if (this.busy && performance.now() - this.inFlightAt > 6000) {
       this.fail();
       return;
     }
