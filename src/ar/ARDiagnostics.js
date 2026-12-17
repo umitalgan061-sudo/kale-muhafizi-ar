@@ -1,0 +1,76 @@
+// Local, bounded telemetry. Residual is a fit error in the worker image,
+// not absolute world-space error. A support fraction is not a probability.
+export class TrackingMetrics {
+  constructor() { this.resetTracking(); }
+  resetTracking() {
+    this.features = null; this.sample = null; this.losses = 0;
+    this.lostAt = null; this.reacquiredMs = null; this.locked = false;
+  }
+  registered(data) { this.features = data.features ?? null; }
+  lost(now) {
+    this.sample = null;
+    if (!this.locked) return;
+    this.locked = false; this.losses++; this.lostAt = now;
+  }
+  verified(data, now, latency, stable) {
+    this.features = data.features ?? this.features;
+    this.sample = { matches: data.matches ?? null, candidates: data.candidates ?? null,
+      support: data.support ?? null, residualPx: data.residualPx ?? null,
+      workerMs: data.workerMs ?? null, latency };
+    if (stable) {
+      if (this.lostAt !== null) { this.reacquiredMs = now - this.lostAt; this.lostAt = null; }
+      this.locked = true;
+    }
+  }
+}
+const n = (v, digits = 1) => Number.isFinite(v) ? v.toFixed(digits) : '—';
+export class ARDiagnostics extends TrackingMetrics {
+  constructor(game) {
+    super(); this.game = game; this.enabled = false; this.lastDraw = -Infinity;
+    this.last = null; this.frameMs = null;
+    this.panel = document.getElementById('ar-diagnostics');
+    this.xr = 'bilinmiyor';
+    if (typeof navigator.xr?.isSessionSupported === 'function') {
+      Promise.resolve().then(() => navigator.xr.isSessionSupported('immersive-ar'))
+        .then(supported => { this.xr = supported ? 'var (entegrasyon yok)' : 'yok'; })
+        .catch(() => { this.xr = 'sorgulanamadı'; });
+    } else this.xr = 'yok';
+  }
+  toggle() {
+    this.enabled = !this.enabled;
+    for (const id of ['diagnostic-menu', 'diagnostic-pause']) {
+      const b = document.getElementById(id);
+      b.textContent = 'AR tanılama ' + (this.enabled ? 'açık' : 'kapalı');
+      b.setAttribute('aria-pressed', String(this.enabled));
+    }
+    if (!this.enabled) this.panel.hidden = true;
+    this.lastDraw = -Infinity;
+  }
+  frame(now) {
+    if (this.last !== null && now > this.last && now - this.last < 1000) {
+      const dt = now - this.last;
+      this.frameMs = this.frameMs === null ? dt : this.frameMs * .9 + dt * .1;
+    } else this.frameMs = null;
+    this.last = now;
+    const g = this.game;
+    const visible = this.enabled && g.mode === 'camera' &&
+      ['playing', 'framing', 'locating', 'calibrating'].includes(g.gameState);
+    this.panel.hidden = !visible;
+    if (!visible || now - this.lastDraw < 500) return;
+    this.lastDraw = now;
+    const s = this.sample ?? {}, v = g.arManager.videoElement;
+    this.panel.textContent = [
+      'OpenCV · ' + g.gameState,
+      'WebXR: ' + this.xr,
+      'RAF: ' + n(this.frameMs ? 1000 / this.frameMs : null, 0) + ' FPS · ' + n(this.frameMs) + ' ms',
+      'Kamera: ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '—'),
+      'Referans: ' + n(this.features,0) + ' nokta',
+      'Doğrulanan: ' + n(s.matches,0) + '/' + n(s.candidates,0),
+      'Görsel destek: ' + n(s.support == null ? null : s.support * 100,0) + '%',
+      'Uyum hatası: ' + n(s.residualPx,2) + ' işçi px',
+      'İşçi: ' + n(s.workerMs) + ' ms · gidiş/dönüş: ' + n(s.latency) + ' ms',
+      'Kayıp: ' + this.losses + ' · dönüş: ' + n(this.reacquiredMs) + ' ms',
+      'Mermi: ' + (g.projectiles?.active.length ?? 0)
+    ].join('\n');
+  }
+}

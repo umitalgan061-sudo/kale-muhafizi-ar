@@ -99,6 +99,7 @@
         Yüzeyde yeterli desen yoksa
         <a href="./masa.html" target="_blank" rel="noopener">masa haritasını yazdır</a>.
       </p>
+      <button id="diagnostic-menu" aria-pressed="false">AR tanılama kapalı</button>
       <form method="dialog"><button class="primary">Anladım</button></form>
     </dialog>
     <div id="hands" aria-hidden="true"></div>
@@ -186,6 +187,7 @@
       </div>
       <button class="primary" id="blast">Şok dalgası</button>
     </div>
+    <pre id="ar-diagnostics" hidden aria-label="AR tanılama ölçümleri"></pre>
     <div id="toast-container" role="status"></div>
     <div id="combo"></div>
     <div class="scrim">
@@ -196,6 +198,7 @@
         <button id="recalibrate-btn">Masayı yeniden seç</button>
         <button id="overview-toggle" aria-pressed="true">Mini harita açık</button>
         <button id="pause-practice">Kamerasız devam et</button>
+        <button id="diagnostic-pause" aria-pressed="false">AR tanılama kapalı</button>
         <button id="mute-btn">Ses açık</button>
         <button id="game-menu-btn" class="link">Oyunu bitir ve menüye dön</button>
       </section>

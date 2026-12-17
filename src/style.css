@@ -922,3 +922,7 @@ a {
     margin: 0;
   }
 }
+
+/* Local, opt-in measurements; never intercept game input. */
+#ar-diagnostics { position: fixed; z-index: 8; top: max(102px, env(safe-area-inset-top)); left: 8px; margin: 0; padding: 7px 9px; color: #f3f8ff; background: rgba(8,20,35,.88); border-radius: 8px; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; max-width: calc(100vw - 16px); pointer-events: none; }
+#ar-diagnostics[hidden] { display: none !important; }

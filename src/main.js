@@ -15,6 +15,8 @@ import { AudioManager } from './audio/AudioManager.js';
 import { VFXManager } from './utils/VFXManager.js';
 import { ComboTracker, loadBest, saveBest } from './engine/rules.js';
 import { Defense } from './engine/defense.js';
+import { ARDiagnostics } from './ar/ARDiagnostics.js';
+import { ProjectileManager } from './game/ProjectileManager.js';
 import './ui/landscape.js';
 
 const el = (id) => document.getElementById(id);
@@ -70,6 +72,8 @@ export class KaleMuhafiziAR {
         this[key] = new Manager(this);
         await this[key].init();
       }
+      this.diagnostics = new ARDiagnostics(this);
+      this.projectiles = new ProjectileManager(this);
       this.tableLock = new TableLock(this);
       this.tableGuide = new TableGuide(this);
       this.armory = new Armory(this);
@@ -102,6 +106,8 @@ export class KaleMuhafiziAR {
     bind('camera-allow-btn', () => this.requestCamera());
     bind('practice-btn', () => this.practice());
     bind('guide-btn', () => el('guide').showModal());
+    for (const id of ['diagnostic-menu', 'diagnostic-pause'])
+      bind(id, () => this.diagnostics.toggle());
     bind('restart-btn', () => this.startGame());
     bind('menu-btn', () => this.returnToMenu());
     bind('game-menu-btn', () => this.returnToMenu());
@@ -454,6 +460,7 @@ export class KaleMuhafiziAR {
     if (this.gameState === 'disposed') return;
     this.raf = requestAnimationFrame((n) => this.animate(n));
     if (document.hidden) return;
+    this.diagnostics.frame(t);
     if (this.armory.dialog.open) return this.armory.update(t);
     if (this.mode === 'camera' && ['playing', 'framing', 'locating'].includes(this.gameState)) {
       this.tableLock.update(t);
@@ -475,6 +482,8 @@ export class KaleMuhafiziAR {
     if (this.gameState !== 'playing') return;
     this.physicsWorld.update(dt);
     this.enemyManager.update(dt);
+    this.projectiles.update(dt);
+    if (this.gameState !== 'playing') return;
     this.gameEngine.update(dt);
     this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge));
     this.uiManager.updateHandPower(this.handPower, 100);
@@ -515,6 +524,7 @@ export class KaleMuhafiziAR {
   }
   finish(won) {
     this.gameState = won ? 'victory' : 'gameOver';
+    this.projectiles.reset();
     this.inputManager.reset();
     this.handTracker.stopTracking();
     if (!won) this.audioManager.playGameOver();
@@ -573,6 +583,7 @@ export class KaleMuhafiziAR {
     this.armory.clear();
     this.enemyManager.warriors.dispose();
     this.vfx.cleanup();
+    this.projectiles.cleanup();
     this.physicsWorld.cleanup();
     this.audioManager.cleanup();
     this.renderer.dispose();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { roster, roles, byRole } from '../game/roster.js';
+import { combatProfile } from '../game/combatProfiles.js';
 import { period } from '../game/Warriors.js';
 
 const kinds = Object.keys(roster);
@@ -79,7 +80,7 @@ export class Armory {
       picked === this.kind ? '✓ Seçildi · Seçimi kaldır' : 'Sınıfında ilk saldıran olsun';
     el('unit-tip').textContent = picked
       ? 'Sonraki oyunda bu sınıftan ilk gelen ' + roster[picked].name + ' olacak.'
-      : roles[this.role].tip;
+      : (combatProfile(this.kind).tip ?? roles[this.role].tip);
   }
   async select(index) {
     this.clear();

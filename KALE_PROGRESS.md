@@ -18,3 +18,9 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 3. Improve licensed castle assets, character profiles/animations, tactics, hands, physics, projectiles and bosses.
 4. Add castle defense upgrades, modes and versioned persistence, audio and adaptive rendering.
 5. Record asset licenses, real-device measurements, test matrix and release status. Camera data stays local; no paid services.
+
+## Phase 1–3: diagnostics and first ranged combat increment
+- Opt-in local AR diagnostics report measured worker support, residual, frame and turnaround timing, loss and stable reacquisition. WebXR capability detection is informational only; no WebXR session implemented.
+- All 44 roster entries resolve a combat profile. Ten existing archers/casters use table-space projectiles with distinct ranges, visible flight and castle impact. Remaining melee variants retain current mechanics.
+- Bounded projectile pool, pause/loss freeze, wave completion waits for active shots, menu/reset cleanup. No claim of Rapier projectile collision or hand deflection: these remain pending.
+- Real-device testing, multi-keyframe localization, native AR, 7 distinct boss encounters, full character-specific tactics and remaining program not complete.
