@@ -3,12 +3,12 @@
 const action=(kind,label,power=1)=>Object.freeze({kind,label,power});
 export const bossPatterns=Object.freeze({
  boss:[action('strike','Demir darbe',1.05),action('pulse','Şok dalgası',.82),action('guard','Demir zırh')],
- inferno:[action('fire','Alev topu',.9),action('burn','Alev alanı',.7),action('strike','Kor darbesi',1.1)],
+ inferno:[action('fire','Alev topu',.9),action('burn','Kor alevi',.7),action('strike','Kor darbesi',1.1)],
  obsidian:[action('guard','Obsidyen kalkanı'),action('strike','Yıkıcı darbe',1.18),action('arcane','Obsidyen büyüsü',.8)],
  dwarf:[action('strike','Çekiç darbesi',1.12),action('pulse','Yer sarsıntısı',.9),action('guard','Çekiç savunması')],
  troll:[action('rock','Kaya fırlatma',.95),action('heal','Orman iyileşmesi'),action('strike','Trol hücumu',1.12)],
  ogre:[action('strike','Dağ darbesi',1.15),action('rock','Kaya atışı',.92),action('pulse','Ezici dalga',.9)],
- countess:[action('arcane','Karanlık büyü',.9),action('rally','Birlik çağrısı'),action('guard','Büyü kalkanı')],
+ countess:[action('arcane','Karanlık büyü',.9),action('rally','Birlik güçlendirme'),action('guard','Büyü kalkanı')],
 });
 export class BossDirector {
  constructor(id){this.pattern=bossPatterns[id]??bossPatterns.boss;this.index=0;this.phase=1;this.guard=0;this.warned=false;this.heals=0;}

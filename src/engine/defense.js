@@ -38,7 +38,7 @@ export class Defense {
       .sort((a,b)=>a.position.lengthSq()-b.position.lengthSq())[0];
     if(!target)return;
     const point=target.position.clone();point.y+=target.radius??.07;
-    if(game.projectiles.launch('arrow',{x:0,y:.18,z:0},12+4*this.levels.archery,point)){
+    if(game.projectiles.launch('arrow',{x:target.position.x<0?-.18:.18,y:.18,z:.02},12+4*this.levels.archery,point)){
       this.towerCooldown=Math.max(.85,2.2-.25*this.levels.archery);
     }
   }

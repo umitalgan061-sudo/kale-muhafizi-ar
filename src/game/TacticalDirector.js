@@ -51,7 +51,7 @@ export class TacticalDirector {
    if(Math.abs(p.x)>.65)x-=Math.sign(p.x)*.6;
    if(Math.abs(p.z)>.41)z-=Math.sign(p.z)*.6;
    const len=Math.hypot(x,z);
-   e.steering=len>1e-6?{x:x/len,z:z/len}:null;
+   e.steering=len>1e-6?{x:x/len || 0,z:z/len || 0}:null;
   }
  }
  reset(){this.timer=0;}
