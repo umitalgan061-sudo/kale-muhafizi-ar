@@ -75,3 +75,6 @@ Continued bounded tile learning during active gameplay, immutable selected bound
 
 ## Spatial recovery and lifecycle candidate
 Adds validated reference-space rebasing, explicit common tracking state, dynamic minimap clipping, projectile cleanup on restart/menu and four automated regressions. Hardware verification still required.
+
+## Native Android ARCore candidate
+Real native ARCore provider, bundled existing game, validated pose packet and metric corner placement, local-only camera, APK build workflow and three unit tests. Physical device and compositor validation pending.

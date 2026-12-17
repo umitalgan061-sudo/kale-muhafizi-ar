@@ -937,3 +937,6 @@ body.xr-mode #xr-panel:not([hidden])~#hud {pointer-events:none;}
 
 #corner-preview.scan-suggestion #corner-lines{stroke:#f0c66b;stroke-dasharray:2 1;stroke-width:.65;}
 #calibration-accept[hidden]{display:none!important;}
+
+:root.native-ar{background:transparent!important;}
+:root.native-ar body.xr-mode{background:transparent!important;}

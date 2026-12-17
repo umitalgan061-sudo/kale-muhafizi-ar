@@ -18,3 +18,5 @@ Metric WebXR corner candidate: verify CI/Render; test on physical supported Andr
 Continuous planar refinement candidate: verify CI/Render. Native builds, cross-session relocalization, depth/occlusion and real hardware measurements remain outstanding. New design, device test and release documents track exact limits.
 
 PR #20 d7d964e verified live and post-merge CI successful. Next candidate supports rigid XR reset transforms, not unknown resets. Native apps and physical tests remain open.
+
+PR #21 912f7b0 verified Render live; Android ARCore candidate requires web CI and native APK workflow. Verify actual device before declaring native gameplay reliable; iOS and depth remain pending.

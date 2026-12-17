@@ -5,3 +5,5 @@
 - WebXR hardware/browser support varies. Optional anchors/planes may be absent. A corner-only rectangle is not a fully verified plane polygon.
 - Unknown or invalid reference-space reset invalidates XR placement; rigid gravity-aligned reported deltas can rebase the current session, pending device validation. Cross-session persistence and native ARKit/ARCore are not implemented.
 - No physical-device validation, depth/occlusion or guaranteed 360° tracking. During low-confidence tracking the game freezes rather than inventing a pose.
+
+Android candidate uses native camera/pose with a separate transparent WebView compositor; device alignment/latency not validated. No native depth occlusion, hand tracking or persistence. iOS not implemented.
