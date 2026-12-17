@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Formation, roster } from './roster.js';
+import { combatProfile } from './combatProfiles.js';
 import { Warriors, period, windup } from './Warriors.js';
 import { ENEMY_KINDS, enemyKind, enemyHealth, waveComposition } from '../engine/rules.js';
 const KIND_COLORS = { grunt: 0x9c2e36, runner: 0xcfa333, tank: 0x5a626c, boss: 0x3b1f4f };
@@ -25,6 +26,7 @@ export class Enemy {
     this.thrownTime = 0;
     this.radius = this.kind === 'boss' ? 0.11 : 0.07;
     this.modelId = roster[modelId]?.role === this.kind ? modelId : this.kind;
+    this.combat = combatProfile(this.modelId);
     const assets = game.enemyManager?.warriors;
     this.warrior = assets?.create(this.modelId) ?? assets?.create(this.kind);
     this.model = this.warrior ? this.createWarrior() : this.createMesh();
@@ -164,17 +166,22 @@ export class Enemy {
       return;
     }
     const v = this.rigid.linvel();
-    if (dist < (this.kind === 'boss' ? 0.31 : 0.27)) {
+    const ranged = this.combat.projectile && this.game.projectiles;
+    const attackRange = ranged ? this.combat.range : (this.kind === 'boss' ? 0.31 : 0.27);
+    if (dist < attackRange) {
       if (this.state !== 'attacking')
         this.attackCooldown = Math.max(this.attackCooldown, windup(this.kind));
       this.state = 'attacking';
       this.rigid.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       if (this.attackCooldown === 0) {
         this.attackCooldown = period(this.kind);
-        this.game.damageCastle(this.damage);
-        this.game.audioManager.playCastleHit();
-        this.game.vfx?.burst(this.position, 0xb8a07a, this.kind === 'boss' ? 18 : 8, 0.55);
-        this.game.vfx?.shakeCastle(this.kind === 'boss' ? 0.022 : 0.01);
+        if (ranged) this.game.projectiles.launch(this.combat.projectile, this.position, this.damage);
+        else {
+          this.game.damageCastle(this.damage);
+          this.game.audioManager.playCastleHit();
+          this.game.vfx?.burst(this.position, 0xb8a07a, this.kind === 'boss' ? 18 : 8, 0.55);
+          this.game.vfx?.shakeCastle(this.kind === 'boss' ? 0.022 : 0.01);
+        }
       }
     } else {
       this.state = 'walking';
@@ -443,9 +450,11 @@ export class EnemyManager {
     return hits;
   }
   isWaveComplete() {
-    return this.total > 0 && this.spawned === this.total && this.enemies.length === 0;
+    return this.total > 0 && this.spawned === this.total && this.enemies.length === 0 &&
+      !this.game.projectiles?.active.length;
   }
   reset() {
+    this.game.projectiles?.reset();
     this.lineup = [];
     this.warriors?.anticipate([]);
     for (const e of this.enemies) e.cleanup();

@@ -62,6 +62,7 @@ export class TableLock {
     this.epoch++;
     this.pending = null;
     this.active = false;
+    this.game?.diagnostics?.resetTracking();
     this.lastTime = -1;
     this.lastSent = this.confirmed = this.streak = 0;
     this.canvas.hidden = true;
@@ -137,6 +138,7 @@ export class TableLock {
       return;
     }
     if (data.type === 'registered') {
+      g.diagnostics?.registered(data);
       this.active = true;
       this.lastSent = 0;
       el('tracking-message').textContent = 'Masayı kamerada tut.';
@@ -152,12 +154,14 @@ export class TableLock {
       !g.surfaceTracker.updatePose(data.points, this.streak > 0)
     ) {
       this.streak = 0;
+      g.diagnostics?.lost(performance.now());
       if (g.gameState !== 'locating') g.lockLost();
       else el('tracking-message').textContent = 'Aynı masayı yeniden kadraja al.';
       return;
     }
     this.confirmed = performance.now();
     this.streak++;
+    g.diagnostics?.verified(data, this.confirmed, this.confirmed - this.inFlightAt, this.streak >= 2);
     if (!g.surfaceTracker.trackingCenter || !inFrame(g.surfaceTracker.trackingCenter, g.gameState === 'framing')) {
       if (g.gameState === 'locating' && (!g.restoring || this.streak < 2))
         el('tracking-message').textContent = 'Masa bulundu. Merkezi kadraja al.';
@@ -183,6 +187,7 @@ export class TableLock {
       g.gameState !== 'locating' &&
       (now - this.confirmed > TIMEOUT || video.paused || video.readyState < 2)
     ) {
+      g.diagnostics?.lost(now);
       this.reacquire();
       g.lockLost();
     }

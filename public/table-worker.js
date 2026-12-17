@@ -15,6 +15,7 @@ self.onmessage = ({ data }) => {
       return;
     }
     const { width, height, rgba, points, epoch } = data;
+    const started = performance.now();
     const result = scope((own) => {
       const input = own(new cv.Mat(height, width, cv.CV_8UC4));
       input.data.set(new Uint8Array(rgba));
@@ -29,10 +30,10 @@ self.onmessage = ({ data }) => {
         return { type: model.usable ? 'registered' : 'weak', features: model.features.length };
       }
       const pose = model.track(gray);
-      if (!pose) return { type: 'lost' };
-      return { type: 'pose', points: pose.map(([x, y]) => ({ x: x / width, y: y / height })) };
+      if (!pose) return { type: 'lost', features: model.features.length };
+      return { type: 'pose', points: pose.map(([x, y]) => ({ x: x / width, y: y / height })), ...model.metrics };
     });
-    self.postMessage({ ...result, epoch });
+    self.postMessage({ ...result, epoch, workerMs: performance.now() - started });
   } catch (e) {
     self.postMessage({ type: 'error', epoch: data.epoch, reason: String(e).slice(0, 200) });
   }
@@ -353,6 +354,12 @@ class Table {
         kept.map((p) => project(corrected, p)),
       );
       this.lastTransform = corrected;
+      const squared = from.reduce((sum, p, i) => {
+        const error = distance(project(corrected, p), to[i]);
+        return error < 2.4 ? sum + error * error : sum;
+      }, 0);
+      this.metrics = { features: this.features.length, candidates: candidates.length, matches: kept.length,
+        support: kept.length / candidates.length, residualPx: Math.sqrt(squared / kept.length) };
       return quad;
     });
   }
