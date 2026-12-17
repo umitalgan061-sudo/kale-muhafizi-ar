@@ -50,22 +50,27 @@
       </div>
       <small>Kamera görüntüsü cihazında işlenir.</small>
     </main>
-    <dialog id="armory" aria-labelledby="unit-title">
+    <dialog id="armory" aria-label="Saldırganlar">
       <div class="unit-head">
         <div>
           <div class="eyebrow" id="unit-number"></div>
-          <h2 id="unit-title" aria-live="polite"></h2>
+          <select aria-label="Savaşçı seç" id="unit-picker"></select>
         </div>
         <form method="dialog"><button aria-label="Kapat" id="armory-close">×</button></form>
       </div>
-      <div id="display-case" aria-label="Savaşçıyı döndürmek için sürükle"></div>
+      <div id="display-case" aria-label="Savaşçıyı döndürmek için sürükle">
+        <div class="unit-loading">
+          <span id="unit-status" role="status"></span><button id="unit-retry" hidden>Tekrar dene</button>
+        </div>
+      </div>
       <div class="unit-tools">
         <button id="unit-prev" aria-label="Önceki savaşçı">←</button>
         <button id="unit-zoom">Yakınlaş</button
         ><button id="unit-next" aria-label="Sonraki savaşçı">→</button>
       </div>
       <p class="rotate-hint">Döndürmek için sürükle</p>
-      <p id="unit-tip"></p>
+      <button id="unit-pick" aria-pressed="false"></button>
+      <p id="unit-tip" aria-live="polite"></p>
     </dialog>
     <dialog id="guide">
       <h2>Nasıl oynanır?</h2>

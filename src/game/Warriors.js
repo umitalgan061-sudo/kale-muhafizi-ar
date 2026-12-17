@@ -3,12 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
-export const units = {
-  grunt: ['Mızrakçı', '1. dalga', 'Mızrağını savurmadan yakala ve kenara fırlat.'],
-  runner: ['Gece avcısı', '2. dalga', 'Çift bıçaklı bu hızlı savaşçıyı önce durdur.'],
-  tank: ['Zırhlı şövalye', '3. dalga', 'Zırhını aşmak için üzerine başka bir düşman fırlat.'],
-  boss: ['Demir Dev', '5. dalga', 'Tutulamaz. Art arda dokun veya diğer askerleri üzerine fırlat.'],
-};
+import { roster, roles } from './roster.js';
 export const windup = (kind) => (kind === 'boss' ? 0.57 : kind === 'runner' ? 0.22 : 0.36);
 export const period = (kind) => (kind === 'boss' ? 2 : 1.4);
 
@@ -30,8 +25,42 @@ function release(scene) {
 export class Warriors {
   constructor() {
     this.models = new Map();
+    this.pending = new Map();
+    this.active = new Map();
+    this.upcoming = [];
     this.marks = new Map();
     this.loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  }
+  // Keep the four default models as immediate stand-ins on slow connections.
+  // Evict old previews, never an actor being rendered or about to spawn.
+  trim(keep) {
+    for (const [id, scene] of this.models) {
+      if (this.models.size <= 10) break;
+      if (id === keep || roles[id] || this.active.has(id) || this.upcoming.includes(id)) continue;
+      this.models.delete(id);
+      release(scene);
+    }
+  }
+  request(id) {
+    if (this.disposed || !Object.hasOwn(roster, id)) return Promise.resolve(false);
+    if (this.models.has(id)) {
+      const cached = this.models.get(id);
+      this.models.delete(id);
+      this.models.set(id, cached);
+      return Promise.resolve(true);
+    }
+    if (!this.pending.has(id)) {
+      this.pending.set(
+        id,
+        this.load(id).finally(() => this.pending.delete(id)),
+      );
+    }
+    return this.pending.get(id);
+  }
+  anticipate(ids) {
+    this.upcoming = ids;
+    ids.forEach((id) => this.request(id));
+    this.trim();
   }
   async load(kind) {
     try {
@@ -45,19 +74,23 @@ export class Warriors {
         release(scene);
         throw Error('İskelet bulunamadı');
       }
+      if (!roles[kind]) body.material.side = THREE.DoubleSide;
       body.material.metalness = 0.68;
       body.material.roughness = 0.86;
       body.material.normalScale.setScalar(0.82);
       // The long cloak and the shield face the camera on alternate sides of the board.
-      body.material.color.setScalar(kind === 'tank' ? 1.05 : 1.35);
+      body.material.color.setScalar(kind === 'tank' ? 1.05 : 1.28);
       this.models.set(kind, scene);
-      this.marks.set(kind, footmark(kind));
+      this.trim(kind);
+      return true;
     } catch (error) {
       console.warn('Savaşçı yüklenemedi', kind, error.message);
+      return false;
     }
   }
   prepare() {
-    return (this.ready ??= Promise.all(Object.keys(units).map((k) => this.load(k))));
+    for (const k of Object.keys(roles)) if (!this.marks.has(k)) this.marks.set(k, footmark(k));
+    return (this.ready ??= Promise.all(Object.keys(roles).map((k) => this.request(k))));
   }
   marker(kind) {
     const mark = this.marks.get(kind).clone();
@@ -66,7 +99,14 @@ export class Warriors {
   }
   create(kind) {
     const source = this.models.get(kind);
-    return source ? new Warrior(clone(source), kind) : null;
+    if (!source) return null;
+    this.active.set(kind, (this.active.get(kind) ?? 0) + 1);
+    return new Warrior(clone(source), kind, () => {
+      const count = this.active.get(kind) - 1;
+      if (count) this.active.set(kind, count);
+      else this.active.delete(kind);
+      this.trim();
+    });
   }
   dispose() {
     this.disposed = true;
@@ -83,17 +123,20 @@ export class Warriors {
 
 const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 class Warrior {
-  constructor(root, kind) {
+  constructor(root, kind, releaseActor) {
+    this.releaseActor = releaseActor;
     this.root = root;
     this.kind = kind;
     this.mesh = root.getObjectByProperty('isSkinnedMesh', true);
     this.bones = Object.fromEntries(this.mesh.skeleton.bones.map((b) => [b.name, b]));
+    this.hipY = this.bones.Hip.position.y;
     // Conservative, stable bounds for a raised sword. Avoid CPU skinning for culling.
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.52, 0), 0.95);
   }
   pose(state, phase, cooldown = 0, climb = 1) {
     const b = this.bones,
       kind = this.kind;
+    if (roster[kind].style !== 'original') return this.animateUnit(state, phase, cooldown, climb);
     const runs = kind === 'runner',
       spear = kind === 'grunt',
       heavy = kind === 'boss',
@@ -149,8 +192,75 @@ class Warrior {
       }
     }
   }
+  animateUnit(state, phase, cooldown, climb) {
+    const { style, role } = roster[this.kind];
+    const b = this.bones,
+      run = role === 'runner',
+      giant = role === 'boss',
+      attack = state === 'attacking';
+    const held = state === 'held' || state === 'thrown',
+      climbLean = state === 'climbing' ? 1 - climb : 0;
+    const gait = held || attack ? 0 : style === 'spell' ? 0 : run ? 0.38 : giant ? 0.235 : 0.286;
+    const step = Math.sin(phase),
+      lift = Math.cos(phase);
+    const pre = windup(role),
+      t = cooldown <= pre ? -cooldown : period(role) - cooldown;
+    const pull = attack && t < 0 ? smooth(-pre, -pre * 0.4, t) * (1 - smooth(-pre * 0.4, 0, t)) : 0;
+    const hit = attack ? smooth(-pre * 0.38, 0, t) * (1 - smooth(0.02, 0.39, t)) : 0;
+    const lean = held ? 0.2 : 0.28 * climbLean;
+    const magic = ['magic', 'sage', 'spell'].includes(style);
+    const locked = ['great', 'bow', 'wing', 'spell'].includes(style) || this.kind === 'dwarf';
+    const thrust = style === 'pole' || style === 'blade';
+    const swing = style === 'hammer' || style === 'claw';
+    const weight = style === 'great' ? 0.32 : style === 'bow' ? 0.11 : magic ? 0.14 : 0.21;
+    this.root.position.y = style === 'spell' ? 0.026 + 0.018 * Math.sin(phase) : 0;
+    b.Hip.position.z = 0.044 * hit - 0.022 * pull;
+    b.Hip.position.y = this.hipY - 0.023 * hit - 0.032 * lean - 0.025 * gait * Math.abs(step);
+    b.Hip.rotation.y = 0.15 * step * gait;
+    b.Spine.rotation.set(
+      (run ? 0.105 : 0.032) + lean + hit * weight - pull * 0.115,
+      0.3 * hit - 0.2 * pull - 0.28 * gait * step,
+      0.045 * step * gait,
+    );
+    b.Helm.rotation.set(-lean * 0.5 - hit * 0.08, -b.Spine.rotation.y * 0.42, 0);
+    b.Mantle.rotation.x = 0.08 + 0.15 * gait + 0.08 * hit;
+    for (let side = 0; side < 2; side++) {
+      const sign = side === 0 ? 1 : -1;
+      const knee = 0.034 + gait * (0.21 + Math.max(0, lift * sign) * 1.12) + (held ? 0.35 : 0.13 * hit);
+      const thigh = -knee * 0.51 - step * gait * sign + 0.135 * hit * sign;
+      b['Thigh' + side].rotation.x = thigh;
+      b['Knee' + side].rotation.x = knee;
+      b['Boot' + side].rotation.x = -0.83 * (knee + thigh);
+      if (locked) continue;
+      const hand = side === (style === 'sage' ? 1 : 0);
+      const reach = ['hunter', 'fjord', 'desert', 'zulu', 'ogre'].includes(this.kind)
+        ? 0.22
+        : magic
+          ? 0.21
+          : swing
+            ? 0.55
+            : thrust
+              ? 0.39
+              : 0.46;
+      const drive = hand || style === 'paired' ? hit * reach : hit * 0.1;
+      const cock = hand ? (thrust ? 0.12 : -0.32) * pull : -0.06 * pull;
+      const arm = b['Arm' + side];
+      arm.rotation.set(
+        (style === 'pole' || magic ? 0.14 : 0.33) * gait * step * sign - drive + cock - lean * 0.48,
+        (hand ? 0.22 : -0.08) * hit,
+        -sign * pull * 0.095,
+      );
+      b['Elbow' + side].rotation.x = hand
+        ? style === 'pole' || magic
+          ? drive * 1.83
+          : -(0.18 * pull + 0.09 * hit)
+        : 0;
+    }
+  }
   dispose() {
     this.mesh.skeleton.dispose();
+    this.releaseActor?.();
+    this.releaseActor = null;
   }
 }
 

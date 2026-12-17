@@ -799,10 +799,56 @@ a {
   padding: 20px;
   text-align: center;
 }
-#armory h2 {
-  margin: 5px 0 0;
-  font-size: clamp(24px, 6vw, 34px);
+#unit-picker {
+  width: 100%;
+  color: #fff1cc;
+  background: #0c1d33;
+  border: 1px solid #45617d;
+  padding: 6px;
+  margin-top: 6px;
+  border-radius: 9px;
+  font:
+    bold clamp(18px, 5vw, 23px) Georgia,
+    serif;
 }
+#unit-picker optgroup,
+#unit-picker option {
+  font: 16px system-ui;
+}
+.unit-head > div {
+  flex: 1;
+  min-width: 0;
+  margin-right: 10px;
+}
+.unit-head .eyebrow {
+  letter-spacing: 1px;
+  font-size: 11px;
+}
+.unit-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 10px;
+  pointer-events: none;
+}
+#unit-retry {
+  pointer-events: auto;
+}
+#armory #unit-pick {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--gold);
+  border-color: #b38e4b;
+}
+#armory #unit-pick[aria-pressed='true'] {
+  color: #0c1d33;
+  background: var(--gold);
+}
+#armory #unit-tip {
+  font-size: 14px;
+}
+
 .unit-head {
   text-align: left;
 }
@@ -820,7 +866,8 @@ a {
     radial-gradient(ellipse at 50% 91%, #040c17ab 0%, transparent 17%),
     radial-gradient(ellipse at 47% 44%, #506377, #213852 54%, #0c1d33 86%);
   border-radius: 14px;
-  height: clamp(245px, 50dvh, 480px);
+  position: relative;
+  height: clamp(195px, min(44dvh, 100dvh - 338px), 470px);
   margin: 14px 0;
   touch-action: none;
   cursor: grab;
@@ -866,11 +913,12 @@ a {
   }
   #display-case {
     grid-column: 1;
-    grid-row: 1/5;
+    grid-row: 1/6;
     height: 80dvh;
     margin: 0;
   }
-  #armory h2 {
-    font-size: 23px;
+  #armory #unit-pick,
+  #armory p {
+    margin: 0;
   }
 }

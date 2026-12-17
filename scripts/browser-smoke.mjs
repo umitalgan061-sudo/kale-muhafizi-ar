@@ -54,6 +54,30 @@ try {
     assert.deepEqual(unit, [kind, true, true, true, 14]);
     await page.locator('#unit-next').click();
   }
+  const ids = await page
+    .locator('#unit-picker option')
+    .evaluateAll((options) => options.map((o) => o.value));
+  assert.equal(ids.length, 44);
+  for (const id of ids) {
+    await page.selectOption('#unit-picker', id);
+    await page.waitForFunction((id) => game.armory.actor?.kind === id, id);
+    assert.ok(
+      await page.evaluate(() => {
+        const a = game.armory.actor;
+        return !!(
+          a.mesh.material.normalMap &&
+          a.mesh.material.map &&
+          a.mesh.skeleton.bones.length === 14 &&
+          game.enemyManager.warriors.models.size <= 10
+        );
+      }),
+      id,
+    );
+  }
+  await page.selectOption('#unit-picker', 'han');
+  await page.waitForFunction(() => game.armory.actor?.kind === 'han');
+  await page.locator('#unit-pick').click();
+  assert.equal(await page.locator('#unit-pick').getAttribute('aria-pressed'), 'true');
   await page.locator('#unit-zoom').click();
   assert.equal(await page.locator('#unit-zoom').textContent(), 'Tam boy');
   await page.locator('#armory-close').click();
@@ -68,6 +92,7 @@ try {
   await page.waitForFunction(() => game.gameState === 'paused');
   await page.locator('#resume-btn').click();
   assert.ok(await page.evaluate(() => game.enemyManager.enemies[0].warrior?.mesh.isSkinnedMesh));
+  assert.equal(await page.evaluate(() => game.enemyManager.enemies[0].warrior?.kind), 'han');
   // Use actual pointer events to catch and throw an enemy, then clear the first wave.
   await page.evaluate(() => {
     const em = game.enemyManager;
@@ -307,7 +332,7 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    'AR_BROWSER_SMOKE_PASS: mobile viewport, four animated rigs, delayed upgrade, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
+    'AR_BROWSER_SMOKE_PASS: mobile viewport, 44 animated rigs, preview cache, picked first attacker, delayed upgrade, fake camera, four-corner calibration, local hand model, throw, upgrade, boss, victory, endless, best score, rotation, 4.5x crop, partial reacquisition, off-screen guide, camera denial and cleanup',
   );
 } catch (error) {
   const p = browser?.contexts()[0]?.pages()[0];
