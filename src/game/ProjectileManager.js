@@ -5,6 +5,7 @@ const types = {
   fire: { speed: .85, arc: .04, color: 0xff652f },
   ice: { speed: 1.05, arc: .03, color: 0x8eeaff },
   arcane: { speed: .95, arc: .06, color: 0xd8a0ff },
+  rock: { speed: .65, arc: .13, color: 0x918579 },
 };
 const MAX = 32;
 // Earliest segment contact, including a segment beginning inside a volume.
@@ -40,17 +41,17 @@ export class ProjectileManager {
     this.materials = Object.fromEntries(Object.entries(types).map(([key, t]) =>
       [key, new THREE.MeshBasicMaterial({color: t.color})]));
   }
-  launch(kind, origin, damage) {
+  launch(kind, origin, damage, allyTarget = null) {
     if (!types[kind] || this.active.length >= MAX || this.game.gameState !== 'playing') return false;
     if (![origin?.x, origin?.y, origin?.z, damage].every(Number.isFinite) || damage <= 0) return false;
     const type = types[kind], start = new THREE.Vector3(origin.x, Math.max(0,origin.y) + .13, origin.z);
-    const target = new THREE.Vector3(0,.12,0);
+    const target = allyTarget ? new THREE.Vector3(allyTarget.x,allyTarget.y,allyTarget.z) : new THREE.Vector3(0,.12,0);
     const mesh = (this.pool[kind] ??= []).pop() ??
       new THREE.Mesh(kind === 'arrow' ? this.arrowGeometry : this.geometry, this.materials[kind]);
     mesh.position.copy(start); mesh.quaternion.identity(); mesh.visible = true;
     this.game.scene.add(mesh);
     this.active.push({kind, type, start, target, damage, mesh, age: 0,
-      duration: Math.max(.12, start.distanceTo(target) / type.speed), reflected:false});
+      duration: Math.max(.12, start.distanceTo(target) / type.speed), reflected:Boolean(allyTarget)});
     return true;
   }
   // Input provides a table-plane estimate, not hand depth. Only an intentional

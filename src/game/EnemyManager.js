@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Formation, roster } from './roster.js';
 import { combatProfile } from './combatProfiles.js';
+import { TacticalDirector } from './TacticalDirector.js';
+import { BossDirector } from './BossDirector.js';
 import { Warriors, period, windup } from './Warriors.js';
 import { ENEMY_KINDS, enemyKind, enemyHealth, waveComposition } from '../engine/rules.js';
 const KIND_COLORS = { grunt: 0x9c2e36, runner: 0xcfa333, tank: 0x5a626c, boss: 0x3b1f4f };
@@ -30,6 +32,9 @@ export class Enemy {
     this.health = this.maxHealth = Math.round(this.health * this.combat.health);
     this.speed *= this.combat.speed;
     this.damage *= this.combat.damage;
+    this.flankSide = index % 2 ? -1 : 1;
+    this.bossAI = this.kind === 'boss' ? new BossDirector(this.modelId) : null;
+    this.rally = 0;
     const assets = game.enemyManager?.warriors;
     this.warrior = assets?.create(this.modelId) ?? assets?.create(this.kind);
     this.model = this.warrior ? this.createWarrior() : this.createMesh();
@@ -138,7 +143,9 @@ export class Enemy {
     return group;
   }
   beforePhysics(dt) {
-    if (this.isDead) return;
+    if (this.isDead || this.game.gameState !== 'playing') return;
+    this.rally = Math.max(0,this.rally-dt);
+    this.bossAI?.tick(this,dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.state === 'climbing') {
       this.climb = Math.min(1, this.climb + dt / 0.75);
@@ -175,24 +182,29 @@ export class Enemy {
       if (this.state !== 'attacking')
         this.attackCooldown = Math.max(this.attackCooldown, windup(this.kind));
       this.state = 'attacking';
+      if (this.attackCooldown <= windup(this.kind) && this.attackCooldown > 0) this.bossAI?.warn(this);
       this.rigid.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       if (this.attackCooldown === 0) {
         this.attackCooldown = period(this.kind);
-        if (ranged) this.game.projectiles.launch(this.combat.projectile, this.position, this.damage);
+        const damage = this.damage * (this.supportDamage ?? 1) * (this.rally > 0 ? 1.1 : 1);
+        if (this.bossAI) this.bossAI.attack(this);
+        else if (ranged) this.game.projectiles.launch(this.combat.projectile, this.position, damage);
         else {
-          this.game.damageCastle(this.damage);
+          this.game.damageCastle(damage);
           this.game.audioManager.playCastleHit();
           this.game.vfx?.burst(this.position, 0xb8a07a, this.kind === 'boss' ? 18 : 8, 0.55);
           this.game.vfx?.shakeCastle(this.kind === 'boss' ? 0.022 : 0.01);
         }
       }
     } else {
+      this.bossAI?.interrupt();
       this.state = 'walking';
       const speed =
-        this.speed *
+        this.speed * (this.supportSpeed ?? 1) * (this.rally > 0 ? 1.12 : 1) *
         (this.kind === 'runner' && Math.sin(this.phase * 0.32) > 0.7 ? 1.4 : 1) *
         Math.min(1.5, 1 + (this.game.currentWave - 1) * 0.045);
-      this.rigid.setLinvel({ x: (-p.x / dist) * speed, y: v.y, z: (-p.z / dist) * speed }, true);
+      const steer = this.steering ?? {x:-p.x/dist,z:-p.z/dist};
+      this.rigid.setLinvel({ x: steer.x * speed, y: v.y, z: steer.z * speed }, true);
     }
   }
   placeModel() {
@@ -277,6 +289,7 @@ export class Enemy {
   hit(velocity, damage = 25) {
     if (this.isDead || this.state === 'held' || this.state === 'climbing') return;
     this.state = 'thrown';
+    this.bossAI?.interrupt();
     this.thrownTime = 0;
     const v = velocity
       .clone()
@@ -286,9 +299,14 @@ export class Enemy {
     this.game.vfx?.burst(this.position, 0xffb347, 8, 0.6);
     this.takeDamage(damage);
   }
+  heal(amount) {
+    if (this.isDead || !Number.isFinite(amount) || amount <= 0) return;
+    this.health = Math.min(this.maxHealth,this.health+amount);
+    if(this.kind==='boss')this.game.uiManager?.updateBossHealth?.(this.health,this.maxHealth);
+  }
   takeDamage(amount) {
-    if (this.isDead) return;
-    this.health -= Math.max(0, amount) * (1 - this.combat.armor);
+    if (this.isDead || !Number.isFinite(amount)) return;
+    this.health -= Math.max(0, amount) * (1 - Math.min(.5,this.combat.armor+(this.supportArmor??0)+(this.bossAI?.guard>0?.25:0)));
     if (this.kind === 'boss')
       this.game.uiManager?.updateBossHealth?.(Math.max(0, this.health), this.maxHealth);
     if (this.health <= 0) this.die();
@@ -349,6 +367,7 @@ export class EnemyManager {
     this.total = 0;
     this.spawnTimer = 0;
     this.formation = new Formation();
+    this.tactics = new TacticalDirector(game);
     this.lineup = [];
   }
   async init() {
@@ -391,6 +410,7 @@ export class EnemyManager {
     );
   }
   beforePhysics(dt) {
+    if(this.game.gameState!=='playing')return;
     this.spawnTimer -= dt;
     if (this.spawned < this.total && this.enemies.length < 24 && this.spawnTimer <= 0) {
       const kind = enemyKind(this.game.currentWave, this.spawned, this.total),
@@ -416,6 +436,7 @@ export class EnemyManager {
         );
       }
     }
+    this.tactics.update(dt,this.enemies);
     for (const e of this.enemies) e.beforePhysics(dt);
   }
   update(dt) {
@@ -458,6 +479,7 @@ export class EnemyManager {
   }
   reset() {
     this.game.projectiles?.reset();
+    this.tactics.reset();
     this.lineup = [];
     this.warriors?.anticipate([]);
     for (const e of this.enemies) e.cleanup();

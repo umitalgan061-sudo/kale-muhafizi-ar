@@ -68,6 +68,18 @@ export class Castle {
     parts.forEach((g) => g.dispose());
     this.mesh.add(this.stone);
     this.mesh.add(makeContactShadow());
+    this.archery = new THREE.Group();
+    const timber = new THREE.MeshStandardMaterial({color:0x765038,roughness:.9});
+    const iron = new THREE.MeshStandardMaterial({color:0x626a73,metalness:.6,roughness:.55});
+    for(const x of [-.18,.18]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.038,.25,.038),timber);
+      post.position.set(x,.125,.02);this.archery.add(post);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(.075,.025,.075),timber);
+      deck.position.set(x,.25,.02);this.archery.add(deck);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(.044,.06,4),iron);
+      cap.position.set(x,.31,.02);this.archery.add(cap);
+    }
+    this.archery.visible=false;this.mesh.add(this.archery);
     this.shieldMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.32, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshBasicMaterial({
@@ -93,6 +105,7 @@ export class Castle {
       this.mesh.matrix.copy(this.game.surfaceTracker.modelCorrection);
       this.mesh.matrixWorldNeedsUpdate = true;
     } else this.mesh.updateMatrix();
+    this.archery.visible = (this.game.defense?.levels.archery ?? 0)>0;
     this.stone.material.emissive.multiplyScalar(Math.exp(-dt * 12));
   }
   flash() {
@@ -111,6 +124,7 @@ export class Castle {
   reset() {
     this.health = this.maxHealth;
     this.setShield(false);
+    this.archery.visible=false;
     this.stone.material.emissive.setHex(0);
     this.mesh.matrix.identity();
     this.updateVisualDamage();
