@@ -65,7 +65,8 @@ export class ARDiagnostics extends TrackingMetrics {
     this.panel.textContent = [
       (g.mode==='xr'?'WebXR · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
       'WebXR: ' + this.xr,
-      ...(g.mode==='xr'?['Düzlem: '+g.xrWorld.planeStatus+' · Anchor sapması: '+n(g.xrWorld.anchorShift==null?null:g.xrWorld.anchorShift*100,1)+' cm · '+n(g.xrWorld.anchorAngle,1)+'°']:[]),
+      ...(g.mode==='xr'?['Düzlem: '+g.xrWorld.planeStatus+' · Dünya: '+(g.xrWorld.worldReady?'izleniyor':'bekliyor')+' · Kale: '+(g.xrWorld.castleVisible?'kadrajda':'dışarıda')+' · Anchor sapması: '+n(g.xrWorld.anchorShift==null?null:g.xrWorld.anchorShift*100,1)+' cm · '+n(g.xrWorld.anchorAngle,1)+'°']:[]),
+      ...(g.mode==='xr'&&g.xrWorld.physicalSize?['XR alan: '+n(g.xrWorld.physicalSize.width*100,0)+'×'+n(g.xrWorld.physicalSize.depth*100,0)+' cm']:[]),
       'RAF: ' + n(this.frameMs ? 1000 / this.frameMs : null, 0) + ' FPS · ' + n(this.frameMs) + ' ms',
       'Kamera: ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '—'),
       'Referans: ' + n(this.features,0) + ' nokta',

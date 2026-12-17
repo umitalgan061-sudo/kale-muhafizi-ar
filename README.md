@@ -100,3 +100,6 @@ Node.js 24 ile `npm ci`, ardından `npm run dev`. Kamera için HTTPS veya localh
 
 ## Deneysel WebXR
 Destekleyen cihazlarda ana menüde WebXR ile oyna seçeneği belirir. 75 × 50 cm veya daha geniş yatay bir masa seç; yeşil halka sabitlenince Bu noktaya kur düğmesine bas. Dokunarak oyna. WebXR destekliyse gerçek anchor, değilse oturuma ait yerel koordinat sabitlemesi kullanılır. Oturum kapanınca yeniden yerleştirmen gerekir. Fiziksel masa kimliği ve boyutları doğrulanmaz. WebXR açılamazsa Kamerayla oyna seçeneği aynen kullanılabilir. Fiziksel telefon doğrulaması henüz yapılmadı.
+
+### WebXR dört köşe taraması
+Desteklenen cihazlarda WebXR modunda telefonu farklı köşelere yöneltip her köşeyi sırayla seç. Köşeler metre cinsinden XR oturum koordinatlarında birikir; güvenilir dikdörtgen oluşturulunca oyun alanı ölçülere göre ayarlanır. Küçük sabit alan için hızlı yerleştirme seçeneği de vardır. Masa kimliği veya tamamının algılanması garanti değildir. Fiziksel cihaz testleri gereklidir.

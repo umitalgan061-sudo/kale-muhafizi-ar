@@ -172,8 +172,8 @@ export class Enemy {
         this.thrownTime > 1.1 &&
         p.y < 0.16 &&
         p.y > 0 &&
-        Math.abs(p.x) <= 0.75 &&
-        Math.abs(p.z) <= 0.5
+        Math.abs(p.x) <= (this.game.surfaceTracker?.tableBounds.width??1.5)/2 &&
+        Math.abs(p.z) <= (this.game.surfaceTracker?.tableBounds.height??1)/2
       ) {
         this.state = 'walking';
       }

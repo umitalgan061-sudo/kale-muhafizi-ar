@@ -66,3 +66,6 @@ Default camera flow uses live per-frame taps, bounded verified planar atlas, imm
 
 ## Automatic geometric scanning and wide crop regression candidate
 Background local boundary detection before manual selection; confirmed outline is revalidated in the acceptance frame. Added synthetic larger-than-view surface test. Native/metric accuracy not claimed.
+
+## Metric WebXR four-corner candidate
+Independent world-space hit selections, conservative rectangular arena fit, dynamic metric scale and Rapier bounds, anchor offset and offscreen world tracking separation. Three unit tests and extended simulated XR lifecycle. Native phone validation outstanding.

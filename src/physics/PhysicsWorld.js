@@ -4,8 +4,13 @@ export class PhysicsWorld{
   async init(){
     await RAPIER.init();this.world=new RAPIER.World({x:0,y:-9.81,z:0});this.world.timestep=1/60;
     this.events=new RAPIER.EventQueue(true);
+    this.resizeTable();
+  }
+  resizeTable(){
     const b=this.game.surfaceTracker.tableBounds;
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.width/2,.025,b.height/2).setTranslation(0,-.025,0).setFriction(.9));
+    if(!this.world||!Number.isFinite(b?.width)||!Number.isFinite(b?.height)||b.width<=0||b.height<=0)return;
+    if(this.ground)this.world.removeCollider(this.ground,true);
+    this.ground=this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.width/2,.025,b.height/2).setTranslation(0,-.025,0).setFriction(.9));
   }
   addBody(owner){
     const p=owner.position;

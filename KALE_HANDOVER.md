@@ -12,3 +12,5 @@ Elemental/tower candidate: verify CI, preserve existing gameplay. Remaining: ful
 Live planar scan candidate: verify CI and deployment. Continue WebXR multi-corner metric placement, native AR, automatic boundary proposals, tested wider-than-frame coverage and hardware testing. Keep legacy single-frame mode available.
 
 Automatic surface proposal candidate: geometric Canny contour, user confirmation and verification. Verify wide-crop browser test and CI. No semantic classification, hardware depth or real phone proof.
+
+Metric WebXR corner candidate: verify CI/Render; test on physical supported Android devices. Native ARKit/ARCore, depth and persistent spatial maps remain unimplemented. See official WebXR hit-test spec https://www.w3.org/TR/webxr-hit-test/ and Apple/Google SDK documentation.
