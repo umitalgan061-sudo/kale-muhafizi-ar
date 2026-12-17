@@ -64,7 +64,7 @@ export class ARDiagnostics extends TrackingMetrics {
     this.lastDraw = now;
     const s = this.sample ?? {}, v = g.arManager.videoElement;
     this.panel.textContent = [
-      (g.mode==='xr'?(g.xrWorld.native?'ARCore':'WebXR')+' · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
+      (g.mode==='xr'?(g.xrWorld.native?g.xrWorld.label:'WebXR')+' · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
       'WebXR: ' + this.xr,
       'Spatial: '+gameSpatialState(g).status+' · '+(gameSpatialState(g).metric?'metrik XR':'metrik ölçüm yok'),
       ...(g.mode==='camera'?['Yüzey eşleşmesi: '+(g.tableLock?.mapTracked?'doğrulandı':'bekliyor')+' · Görüntüleme: '+(g.tableLock?.projectionValid?'uygun':'bekliyor')]:[]),

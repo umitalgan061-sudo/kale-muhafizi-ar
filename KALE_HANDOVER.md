@@ -20,3 +20,5 @@ Continuous planar refinement candidate: verify CI/Render. Native builds, cross-s
 PR #20 d7d964e verified live and post-merge CI successful. Next candidate supports rigid XR reset transforms, not unknown resets. Native apps and physical tests remain open.
 
 PR #21 912f7b0 verified Render live; Android ARCore candidate requires web CI and native APK workflow. Verify actual device before declaring native gameplay reliable; iOS and depth remain pending.
+
+PR #22 595c392 merged, 86 tests, Android debug artifact 17124391942 from PR run 50068238893; Render live dep-dchui1gae00c73aj2mig. iOS candidate needs simulator and web CI; physical testing remains pending.

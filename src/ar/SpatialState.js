@@ -15,12 +15,12 @@ export function spatialState({mode,active=false,scanning=false,invalidated=false
  const status=invalidated?'INVALIDATED':scanning?'SCANNING':!active?'INITIALIZING':
  !tracked?(seen?'RELOCALIZING':'LIMITED_TRACKING'):!renderable?'LIMITED_TRACKING':
  !visible?'OFFSCREEN_TRACKING':partial?'PARTIAL_TRACKING':'TRACKING';
- return {mode,status,metric:mode==='xr'||mode==='arcore',tracked:Boolean(tracked&&!invalidated),
+ return {mode,status,metric:mode==='xr'||mode==='arcore'||mode==='arkit',tracked:Boolean(tracked&&!invalidated),
    canSimulate:Boolean(active&&tracked&&renderable&&visible&&!invalidated&&!scanning)};
 }
 export function gameSpatialState(game){
  const x=game.xrWorld,l=game.tableLock,s=game.surfaceTracker;
- if(game.mode==='xr')return spatialState({mode:x?.native?'arcore':'xr',active:x?.placed,scanning:x?.status==='placing',invalidated:x?.invalidated,
+ if(game.mode==='xr')return spatialState({mode:x?.native?x.platform:'xr',active:x?.placed,scanning:x?.status==='placing',invalidated:x?.invalidated,
   tracked:x?.worldReady,renderable:x?.worldReady,visible:x?.castleVisible,seen:x?.started});
  if(game.mode==='camera')return spatialState({mode:'camera',active:l?.active,scanning:game.gameState==='calibrating',
   tracked:l?.mapTracked,renderable:l?.projectionValid,visible:!!s?.trackingCenter&&game.gameState==='playing',

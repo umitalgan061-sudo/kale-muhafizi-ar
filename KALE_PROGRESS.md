@@ -78,3 +78,6 @@ Adds validated reference-space rebasing, explicit common tracking state, dynamic
 
 ## Native Android ARCore candidate
 Real native ARCore provider, bundled existing game, validated pose packet and metric corner placement, local-only camera, APK build workflow and three unit tests. Physical device and compositor validation pending.
+
+## Native iOS ARKit candidate
+Adds native ARKit/RealityKit provider and shared platform-labelled game bridge, Xcode project and simulator CI. Android duplicate-resume guard. Verify CI; physical phones and persistence remain pending.

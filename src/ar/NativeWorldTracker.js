@@ -12,7 +12,7 @@ export function validNativeFrame(p,token,seq){
 // camera background, plane hits and anchors come from the ARCore Session.
 export class NativeWorldTracker{
  constructor(game,host=globalThis.KaleNative){
-  this.game=game;this.host=host;this.native=true;this.token=0;this.camera=new THREE.Camera();
+  this.game=game;this.host=host;this.native=true;this.platform=host?.platform==='arkit'?'arkit':'arcore';this.label=this.platform==='arkit'?'ARKit':'ARCore';this.token=0;this.camera=new THREE.Camera();
   this.arena=new THREE.Matrix4();this.bounds={width:1.5,height:1};this.corners=[];
   this.status='ended';this.cornerMode=true;this.busy=false;
  }
@@ -56,7 +56,7 @@ export class NativeWorldTracker{
   this.game.surfaceTracker.tableBounds={...rect.bounds};this.game.physicsWorld.resizeTable();
   const pos=new THREE.Vector3().setFromMatrixPosition(rect.pose),q=new THREE.Quaternion().setFromRotationMatrix(rect.pose);
   try{this.host.anchor(this.token,JSON.stringify([...pos.toArray(),...q.toArray()]));}
-  catch{this.invalidated=true;this.message='ARCore anchor oluşturulamadı.';}
+  catch{this.invalidated=true;this.message=this.label+' anchor oluşturulamadı.';}
  }
  tick(t){
   const g=this.game,p=this.packet,fresh=this.busy&&!this.invalidated&&p?.tracking&&t-this.received<450;
@@ -77,7 +77,7 @@ export class NativeWorldTracker{
    }
    this.reticle.visible=!!hit;if(hit)this.reticle.position.copy(hit);
    if(this.requested&&this.streak>=3&&hit&&newFrame)this.select(hit);
-   g.xrStatus(this.invalidated?this.message||'ARCore oturumu geçersiz. Menüye dön.':
+   g.xrStatus(this.invalidated?this.message||this.label+' oturumu geçersiz. Menüye dön.':
     this.placed?'Fiziksel anchor doğrulanıyor…':(this.message?this.message+' ':'')+(this.cornerMode?(this.corners.length+1)+'/4 · '+['Uzak sol','Uzak sağ','Yakın sağ','Yakın sol'][this.corners.length]+' köşeyi hedefle.':'Yatay yüzeyi hedefle.'),this.streak>=3);
    g.scene.visible=true;g.renderer.render(g.scene,this.camera);return;
   }
@@ -102,7 +102,7 @@ export class NativeWorldTracker{
    g.xrStatus('',false);if(g.gameState==='playing')g.simulate(t);
   }else{
    if(g.gameState==='playing'){g.inputManager.reset();g.audioManager.pauseAll();g.gameState='xr-lost';}
-   g.xrStatus(this.message|| (this.worldReady?'Dünya takibi sürüyor. Kaleyi kadraja al.':'ARCore konumu doğrulanıyor…'),false);
+   g.xrStatus(this.message|| (this.worldReady?'Dünya takibi sürüyor. Kaleyi kadraja al.':this.label+' konumu doğrulanıyor…'),false);
   }
   g.renderer.render(g.scene,this.camera);
  }
