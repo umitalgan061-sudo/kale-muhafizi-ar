@@ -485,37 +485,101 @@ function tileQuad(gray,first){
  const b=first?Math.min(h*.95,y+h*.40):h*.77;
  return r-x>w*.20&&b-y>h*.15?[[x,y],[r,y],[r,b],[x,b]]:null;
 }
+// Sample coverage in the selected seed-coordinate quadrilateral. This is
+// coverage of verified reference patches, not metric table area.
+function scanSamples(quad,n=12){
+ if(!scanQuad(quad))return [];
+ const [a,b,c,d]=quad,out=[];
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+  const u=(i+.5)/n,v=(j+.5)/n;
+  out.push([0,1].map(k=>(1-v)*((1-u)*a[k]+u*b[k])+v*((1-u)*d[k]+u*c[k])));
+ }return out;
+}
+function coverageCells(samples,tiles){
+ return samples.map(p=>tiles.some(t=>insideScanQuad(p,t.rootQuad)));
+}
+function coverageScore(samples,tiles){
+ return coverageCells(samples,tiles).filter(Boolean).length;
+}
+function predictedVisibility(tile,h,gray){
+ if(!tile?.rootQuad)return 0;
+ const points=scanSamples(tile.rootQuad,4).map(p=>project(h,p));
+ return points.filter(([x,y])=>x>8&&y>8&&x<gray.cols-8&&y<gray.rows-8).length/Math.max(1,points.length);
+}
+function poseAgreement(a,b,samples,gray){
+ const errors=samples.map(p=>[project(a,p),project(b,p)]).filter(([q,r])=>
+  [q,r].every(([x,y])=>Number.isFinite(x+y)&&x>=0&&y>=0&&x<gray.cols&&y<gray.rows))
+  .map(([q,r])=>distance(q,r)).sort((x,y)=>x-y);
+ // Compare observed overlap rather than far offscreen extrapolated corners.
+ if(errors.length<4)return null;
+ return {median:errors[Math.floor(errors.length/2)],p90:errors[Math.floor((errors.length-1)*.9)],samples:errors.length};
+}
+function chooseReplacement(samples,tiles,newTile,parent){
+ if(!samples.length)return -1;
+ const current=coverageScore(samples,tiles);
+ let best=-1,bestGain=0;
+ for(let i=1;i<tiles.length;i++){
+  const old=tiles[i];
+  if(old===parent||tiles.some(t=>t.parent===old.id))continue;
+  const candidate=tiles.filter((_,j)=>j!==i).concat(newTile);
+  const gain=coverageScore(samples,candidate)-current;
+  if(gain>bestGain&&gain>=Math.max(4,Math.ceil(samples.length*.035))){best=i;bestGain=gain;}
+ }
+ return best;
+}
 class PlanarScan{
- constructor(){this.tiles=[];this.corners=[];this.keyframes=[];this.finished=false;this.preferred=0;this.stable=0;this.lastLearn=-Infinity;}
+ constructor(){this.tiles=[];this.corners=[];this.keyframes=[];this.finished=false;this.preferred=0;this.stable=0;this.lastLearn=-Infinity;this.nextTileId=1;}
  dispose(){for(const t of this.tiles)t.table.dispose();this.tiles=[];}
  get features(){return this.tiles[0]?.table.features??[];}
- addTile(gray,quad,rootToFrame){
-  if(!quad||this.tiles.length>=SCAN_TILES)return false;
+ addTile(gray,quad,rootToFrame,parent=null){
+  const inverse=inverse3(rootToFrame);
+  if(!quad||!inverse)return false;
+  const rootQuad=quad.map(p=>project(inverse,p));
+  if(!scanQuad(rootQuad))return false;
+  const center=project(inverse,[(quad[0][0]+quad[2][0])/2,(quad[0][1]+quad[2][1])/2]);
+  const tile={rootToFrame,rootQuad,center,id:this.nextTileId++,parent:parent?.id??null};
+  const full=this.tiles.length>=SCAN_TILES;
+  const replacement=full&&this.finished?chooseReplacement(scanSamples(this.corners),this.tiles,tile,parent):-1;
+  if(full&&replacement<0)return false;
   const table=new Table(gray,quad);
   if(!table.usable){table.dispose();return false;}
-  const center=project(inverse3(rootToFrame),[gray.cols/2,gray.rows/2]);
-  this.tiles.push({table,rootToFrame,center});return true;
+  tile.table=table;
+  if(replacement>=0){this.tiles[replacement].table.dispose();this.tiles[replacement]=tile;}
+  else this.tiles.push(tile);
+  return true;
  }
  locate(gray){
-  // Prefer the last observed tile, but check seed independently when possible.
   const order=[this.preferred,0,...this.tiles.map((_,i)=>i)].filter((v,i,a)=>a.indexOf(v)===i);
-  let found=null;
-  for(const i of order){
-   const tile=this.tiles[i];if(!tile)continue;
-   const pose=tile.table.track(gray);if(!pose)continue;
+  const attempted=new Set();
+  const match=i=>{
+   attempted.add(i);const tile=this.tiles[i];if(!tile)return null;
+   const pose=tile.table.track(gray);if(!pose)return null;
    const h=mul3(tile.table.lastTransform,tile.rootToFrame);
-   if(!inverse3(h))continue;
-   if(found){
-    const refs=this.tiles[0].table.quad;
-    const err=Math.max(...refs.map(p=>distance(project(h,p),project(found.h,p))));
-    if(!Number.isFinite(err)||err>12)return null;
-    if(i===0)found={h,i,metrics:tile.table.metrics};
-    break;
-   }
-   found={h,i,metrics:tile.table.metrics};
-   if(i===0||!this.tiles[0]||this.tiles.length===1)break;
+   return inverse3(h)?{h,i,metrics:tile.table.metrics}:null;
+  };
+  let found=null;
+  for(const i of order){found=match(i);if(found)break;}
+  if(!found)return null;
+  // Independently verify one additional overlapping tile, including when
+  // the seed itself was the primary match. Never turn a disagreement into
+  // learning. Limit the additional worker cost to two attempted references.
+  const alternatives=this.tiles.map((tile,i)=>({i,coverage:predictedVisibility(tile,found.h,gray)}))
+   .filter(v=>!attempted.has(v.i)&&v.coverage>=.25).sort((a,b)=>(a.i===0?-1:b.i===0?1:b.coverage-a.coverage));
+  let verified=1,agreement=null;
+  for(const candidate of alternatives.slice(0,2)){
+   const other=match(candidate.i);if(!other)continue;
+   const samples=[...scanSamples(this.tiles[found.i].rootQuad,5),...scanSamples(this.tiles[other.i].rootQuad,5)];
+   const compared=poseAgreement(found.h,other.h,samples,gray);
+   if(!compared)continue;
+   if(compared.median>5||compared.p90>12){this.stable=0;return null;}
+   agreement=compared;verified=2;
+   if(other.i===0)found=other;
+   break;
   }
-  if(found){this.preferred=found.i;this.metrics={...found.metrics,keyframes:this.tiles.length-1};}
+  this.preferred=found.i;
+  const samples=this.finished?scanSamples(this.corners):[];
+  this.metrics={...found.metrics,keyframes:this.tiles.length-1,verifiedTiles:verified,
+   agreementPx:agreement?.median??null,mapCoverage:samples.length?coverageScore(samples,this.tiles)/samples.length:null};
   return found;
  }
  auto(gray,quad){
@@ -554,7 +618,7 @@ class PlanarScan{
  // game boundary. A new tile must lie within it and overlap verified pixels.
  learnTile(gray,located){
   if(!located||!keyframeQuality(located.metrics)){this.stable=0;return;}
-  if(this.tiles.length>=SCAN_TILES)return;
+  if(this.tiles.length>=SCAN_TILES&&!this.finished)return;
   this.stable++;
   const {h}=located,inv=inverse3(h),now=performance.now();
   if(!inv)return;
@@ -566,7 +630,7 @@ class PlanarScan{
   if(this.finished&&!quad.every(q=>insideScanQuad(project(inv,q),this.corners,4)))return;
   if(support.filter(([x,y])=>x>quad[0][0]&&x<quad[2][0]&&y>quad[0][1]&&y<quad[2][1]).length<18)return;
   this.lastLearn=now;
-  if(this.addTile(gray,quad,h)){this.stable=0;this.metrics.keyframes=this.tiles.length-1;}
+  if(this.addTile(gray,quad,h,this.tiles[located.i])){this.stable=0;this.metrics.keyframes=this.tiles.length-1;const samples=this.finished?scanSamples(this.corners):[];this.metrics.mapCoverage=samples.length?coverageScore(samples,this.tiles)/samples.length:null;}
  }
  result(gray,h,status){
   return {type:'scan',status,count:this.corners.length,tiles:this.tiles.length,

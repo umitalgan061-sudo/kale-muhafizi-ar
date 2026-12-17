@@ -20,7 +20,7 @@ export class TrackingMetrics {
     if (Number.isFinite(latency)) { this.latencies.push(latency); if (this.latencies.length>120) this.latencies.shift(); }
     this.sample = { matches: data.matches ?? null, candidates: data.candidates ?? null,
       support: data.support ?? null, residualPx: data.residualPx ?? null, inlierRatio: data.inlierRatio ?? null,
-      workerMs: data.workerMs ?? null, latency };
+      workerMs: data.workerMs ?? null, latency, mapCoverage:data.mapCoverage??null,verifiedTiles:data.verifiedTiles??null,agreementPx:data.agreementPx??null };
     if (stable) {
       if (this.lostAt !== null) { this.reacquiredMs = now - this.lostAt; this.lostAt = null; }
       this.locked = true;
@@ -76,6 +76,7 @@ export class ARDiagnostics extends TrackingMetrics {
       'Doğrulanan: ' + n(s.matches,0) + '/' + n(s.candidates,0),
       'Görsel destek: ' + n(s.support == null ? null : s.support * 100,0) + '%',
       'Geometrik uyum: ' + n(s.inlierRatio == null ? null : s.inlierRatio * 100,0) + '% · Ek referans: ' + this.keyframes,
+      ...(s.mapCoverage!=null?['Referans örnek kapsamı: '+n(s.mapCoverage*100,0)+'% · Bağımsız uyum: '+n(s.verifiedTiles,0)+' bölge · '+n(s.agreementPx,2)+' px']:[]),
       'Uyum hatası: ' + n(s.residualPx,2) + ' işçi px',
       'İşçi: ' + n(s.workerMs) + ' ms · gidiş/dönüş: ' + n(s.latency) + ' ms',
       'Gecikme ort./maks. (120): ' + n(this.latencies.length ? this.latencies.reduce((a,b)=>a+b,0)/this.latencies.length : null) + '/' + n(this.latencies.length ? Math.max(...this.latencies) : null) + ' ms',
