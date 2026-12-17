@@ -29,6 +29,7 @@ export class GameEngine {
       g.addScore(bonus);
       if (perfect) this.perfectWaves++;
       g.audioManager.playWaveComplete();
+      g.castle?.elemental?.clear();
       g.repairCastle?.(repairAfterWave(g.castleHealth));
       g.handPower = 100;
       if (g.currentWave === CAMPAIGN_LENGTH) return g.finish(true);

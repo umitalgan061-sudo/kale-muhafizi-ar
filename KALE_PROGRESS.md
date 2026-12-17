@@ -57,3 +57,6 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 
 ## XR observed footprint and displacement guard candidate
 Optional plane polygons, bounded footprint sampling and truthful unknown fallback; placement rectangle, stale confirmation guard, native-anchor displacement freeze and local diagnostics. Added three geometric tests; actual Android/iOS verification remains required.
+
+## Elemental combat and tower candidate
+Fire and poison have bounded localized damage over simulation time; ice slows and repeated cold freezes, heat/cold counter each other, dark weakens attack/recharge, lightning drains energy or chains to two nearby enemies, wind/rock may knock back reflected targets. Fire and ice tower upgrades launch real allied projectiles. Existing 44 roster and 10 ranged count remain; no claim of 44 individual abilities, holy system or persistent area zones. Five new tests. CI and device verification separately required.

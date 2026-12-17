@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CastleRegions, sections } from './CastleRegions.js';
 import { createCastleMaterialMaps, atlasUV } from './CastleMaterials.js';
 import { CastleRubble } from './CastleRubble.js';
+import { ElementalStatus } from './ElementalStatus.js';
 
 // Bake geometry per damage section, not per individual stone. Original procedural art.
 export class Castle {
@@ -10,6 +11,7 @@ export class Castle {
     this.game = game;
     this.health = this.maxHealth = 100;
     this.regions = new CastleRegions();
+    this.elemental=new ElementalStatus();
     this.showBoard = true;
     this.regionMeshes = {};
     this.flagTime = 0;
@@ -120,6 +122,13 @@ export class Castle {
       cap.position.set(x,.31,.02);this.archery.add(cap);
     }
     this.archery.visible=false;this.mesh.add(this.archery);
+    this.elementTowers={};
+    for(const [id,x,color] of [['fireTower',-.21,0xef6731],['iceTower',.21,0x8deaff]]){
+      const group=new THREE.Group(),base=new THREE.Mesh(new THREE.CylinderGeometry(.026,.035,.16,8),timber);
+      base.position.y=.08;group.add(base);
+      const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.025,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.5,roughness:.45}));
+      orb.position.y=.18;group.add(orb);group.position.set(x,0,-.045);group.visible=false;this.mesh.add(group);this.elementTowers[id]=group;
+    }
     this.shieldMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.32, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshBasicMaterial({
@@ -151,6 +160,7 @@ export class Castle {
       this.mesh.matrixWorldNeedsUpdate = true;
     } else this.mesh.updateMatrix();
     this.archery.visible = (this.game.defense?.levels.archery ?? 0)>0;
+    for(const [id,group] of Object.entries(this.elementTowers))group.visible=(this.game.defense?.levels[id]??0)>0;
     this.refreshBoard();
     this.rubble.update(dt);
     for(const mesh of Object.values(this.regionMeshes))mesh.material.emissive.multiplyScalar(Math.exp(-dt*12));
@@ -195,10 +205,12 @@ export class Castle {
   }
   reset() {
     this.rubble.clear();
+    this.elemental.clear();
     this.health = this.maxHealth;
     this.regions.reset();this.lastRegion='keep';this.flagTime=0;
     this.setShield(false);
     this.archery.visible=false;
+    for(const group of Object.values(this.elementTowers))group.visible=false;
     for(const mesh of Object.values(this.regionMeshes))mesh.material.emissive.setHex(0);
     this.mesh.matrix.identity();
     this.updateVisualDamage();

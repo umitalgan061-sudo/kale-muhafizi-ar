@@ -3,6 +3,7 @@ import { Formation, roster } from './roster.js';
 import { combatProfile } from './combatProfiles.js';
 import { TacticalDirector } from './TacticalDirector.js';
 import { BossDirector } from './BossDirector.js';
+import { ElementalStatus } from './ElementalStatus.js';
 import { Warriors, period, windup } from './Warriors.js';
 import { ENEMY_KINDS, enemyKind, enemyHealth, waveComposition } from '../engine/rules.js';
 const KIND_COLORS = { grunt: 0x9c2e36, runner: 0xcfa333, tank: 0x5a626c, boss: 0x3b1f4f };
@@ -35,6 +36,7 @@ export class Enemy {
     this.flankSide = index % 2 ? -1 : 1;
     this.bossAI = this.kind === 'boss' ? new BossDirector(this.modelId) : null;
     this.rally = 0;
+    this.elemental=new ElementalStatus();
     const assets = game.enemyManager?.warriors;
     this.warrior = assets?.create(this.modelId) ?? assets?.create(this.kind);
     this.model = this.warrior ? this.createWarrior() : this.createMesh();
@@ -144,9 +146,11 @@ export class Enemy {
   }
   beforePhysics(dt) {
     if (this.isDead || this.game.gameState !== 'playing') return;
+    this.elemental.tick(dt,(damage)=>{if(!this.isDead)this.takeDamage(damage);});
+    if(this.isDead)return;
     this.rally = Math.max(0,this.rally-dt);
     this.bossAI?.tick(this,dt);
-    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt*(this.elemental.frozen?0:this.elemental.has('ice')?.65:1));
     if (this.state === 'climbing') {
       this.climb = Math.min(1, this.climb + dt / 0.75);
       const p = this.spawn.clone().lerp(horizontal(this.spawn).multiplyScalar(0.91), this.climb);
@@ -176,6 +180,7 @@ export class Enemy {
       return;
     }
     const v = this.rigid.linvel();
+    if(this.elemental.frozen){this.rigid.setLinvel({x:0,y:v.y,z:0},true);return;}
     const ranged = this.combat.projectile && this.game.projectiles;
     const attackRange = this.combat.range;
     if (dist < attackRange) {
@@ -186,7 +191,7 @@ export class Enemy {
       this.rigid.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       if (this.attackCooldown === 0) {
         this.attackCooldown = period(this.kind);
-        const damage = this.damage * (this.supportDamage ?? 1) * (this.rally > 0 ? 1.1 : 1);
+        const damage = this.damage * this.elemental.attackFactor * (this.supportDamage ?? 1) * (this.rally > 0 ? 1.1 : 1);
         if (this.bossAI) this.bossAI.attack(this);
         else if (ranged) this.game.projectiles.launch(this.combat.projectile, this.position, damage);
         else {
@@ -200,7 +205,7 @@ export class Enemy {
       this.bossAI?.interrupt();
       this.state = 'walking';
       const speed =
-        this.speed * (this.supportSpeed ?? 1) * (this.rally > 0 ? 1.12 : 1) *
+        this.speed * this.elemental.speedFactor * (this.supportSpeed ?? 1) * (this.rally > 0 ? 1.12 : 1) *
         (this.kind === 'runner' && Math.sin(this.phase * 0.32) > 0.7 ? 1.4 : 1) *
         Math.min(1.5, 1 + (this.game.currentWave - 1) * 0.045);
       const steer = this.steering ?? {x:-p.x/dist,z:-p.z/dist};
