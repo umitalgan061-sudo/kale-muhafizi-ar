@@ -67,7 +67,7 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
   }
  }
  private void openSession(){
-  if(!requested||!foreground)return;
+  if(!requested||!foreground||running)return;
   if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},41);return;}
   try{
    if(ArCoreApk.getInstance().requestInstall(this,!installAsked)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installAsked=true;return;}

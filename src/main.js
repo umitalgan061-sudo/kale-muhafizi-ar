@@ -81,7 +81,7 @@ export class KaleMuhafiziAR {
       this.armory = new Armory(this);
       this.handTracker = new HandTracker(this);
       this.xrWorld = typeof globalThis.KaleNative?.start==='function'?new NativeWorldTracker(this):new XRWorldTracker(this);
-      if(this.xrWorld.native){globalThis.__kaleNativeFrame=p=>this.xrWorld.receive(p);el('xr-start').textContent='ARCore ile oyna (deneysel)';el('camera-allow-btn').hidden=true;}
+      if(this.xrWorld.native){globalThis.__kaleNativeFrame=p=>this.xrWorld.receive(p);el('xr-start').textContent=this.xrWorld.label+' ile oyna (deneysel)';el('camera-allow-btn').hidden=true;}
       this.setupEvents();
       void this.xrWorld.supported().then(ok=>{el('xr-start').hidden=!ok;});
       this.uiManager.updateBest(this.best);
@@ -220,7 +220,7 @@ export class KaleMuhafiziAR {
     if(this.xrWorld.native)document.documentElement.classList.add('native-ar');
     this.tableLock.dispose();this.arManager.stop();this.handTracker.stopTracking();this.surfaceTracker.reset();
     this.audioManager.resumeAll();document.body.classList.add('xr-mode');
-    el('camera-status').textContent=(this.xrWorld.native?'ARCore':'WebXR')+' oturumu açılıyor…';
+    el('camera-status').textContent=(this.xrWorld.native?this.xrWorld.label:'WebXR')+' oturumu açılıyor…';
     if(!await this.xrWorld.start(document.body,{corners:true})){
       if(epoch!==this.generation)return;
       this.returnToMenu();
