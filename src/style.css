@@ -934,3 +934,6 @@ body.xr-mode #canvas-container canvas {width:100%!important;height:100%!importan
 #xr-panel {position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94vw,460px);background:#0b1c32ee;border:1px solid var(--line);border-radius:14px;padding:12px;z-index:25;text-align:center;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;}
 #xr-message {width:100%;font-size:.9rem;}
 body.xr-mode #xr-panel:not([hidden])~#hud {pointer-events:none;}
+
+#corner-preview.scan-suggestion #corner-lines{stroke:#f0c66b;stroke-dasharray:2 1;stroke-width:.65;}
+#calibration-accept[hidden]{display:none!important;}

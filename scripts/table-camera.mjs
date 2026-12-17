@@ -185,3 +185,47 @@ export async function testMap() {
   worker.terminate();
   return Math.max(...summary);
 }
+
+ 
+export async function testWideScan(){
+ const c=document.createElement('canvas');c.width=640;c.height=480;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ const source=document.createElement('canvas');source.width=1100;source.height=700;
+ const s=source.getContext('2d');s.fillStyle='#c8a988';s.fillRect(0,0,1100,700);
+ let seed=27;const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
+ for(let i=0;i<8500;i++){
+  s.fillStyle='hsl('+Math.floor(rnd()*60)+' 35% '+Math.floor(15+rnd()*75)+'%)';
+  s.beginPath();s.arc(rnd()*1100,rnd()*700,1+rnd()*5,0,Math.PI*2);s.fill();
+ }
+ const worker=new Worker('table-worker.js');
+ const send=payload=>new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('Wide scan worker timeout')),45000);
+  worker.onmessage=e=>{clearTimeout(timer);resolve(e.data)};
+  worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};worker.postMessage(payload);
+ });
+ const frame=async(x,y,action,point)=>{
+  ctx.clearRect(0,0,640,480);ctx.drawImage(source,-x,-y);
+  const scan={action};if(point)scan.point={x:(point[0]-x)/640,y:(point[1]-y)/480};
+  return send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan});
+ };
+ try{
+  await send({runtime:new URL('opencv-4.12.js',location.href).href});
+  // Verify actual boundary detection, not merely an empty fallback.
+  ctx.fillStyle='#202020';ctx.fillRect(0,0,640,480);
+  ctx.drawImage(source,0,0,500,350,70,65,500,350);
+  let r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan:{action:'preview'}});
+  if(r.candidate?.length!==4)throw Error('surface proposal '+JSON.stringify(r));
+  const q=[[80,90],[850,90],[850,550],[80,550]];
+  r=await frame(0,0,'start',q[0]);if(r.count!==1)throw Error('wide start '+JSON.stringify(r));
+  for(let i=0;i<5;i++){r=await frame(195,0,'observe');if(r.status!=='ok')throw Error('wide learn '+JSON.stringify(r));}
+  r=await frame(255,0,'tap',q[1]);if(r.count!==2)throw Error('wide right '+JSON.stringify(r));
+  for(let i=0;i<5;i++){r=await frame(255,120,'observe');if(r.status!=='ok')throw Error('wide down '+JSON.stringify(r));}
+  r=await frame(255,120,'tap',q[2]);if(r.count!==3)throw Error('wide bottom right '+JSON.stringify(r));
+  for(let i=0;i<4;i++)r=await frame(0,120,'observe');
+  r=await frame(0,120,'tap',q[3]);if(r.type!=='scan-complete')throw Error('wide complete '+JSON.stringify(r));
+  const maxError=Math.max(...r.corners.map((p,i)=>Math.hypot(p.x*640-q[i][0],p.y*480+120-q[i][1])));
+  if(maxError>12)throw Error('wide map error '+maxError);
+  if(r.corners[1].x<=1||r.corners[0].y>=0)throw Error('expected offscreen corners');
+  return {maxError,tiles:r.tiles};
+ }finally{worker.terminate();}
+}

@@ -129,6 +129,7 @@ export class KaleMuhafiziAR {
       el('board-toggle').textContent=this.castle.showBoard?'AR zemin açık':'AR zemin kapalı';
       el('board-toggle').setAttribute('aria-pressed',String(this.castle.showBoard));
     });
+    bind('calibration-accept',()=>{this.tableLock.scanAccept();});
     bind('calibration-legacy',()=>{this.legacyCalibration=!this.legacyCalibration;this.beginCalibration(this.restoring);});
     bind('calibration-undo', () => {
       if(!this.legacyCalibration){this.tableLock.scanUndo();return;}
@@ -362,6 +363,8 @@ export class KaleMuhafiziAR {
     this.surfaceTracker.reset();
     this.corners = [];
     el('calibration-undo').disabled = true;
+    el('calibration-accept').hidden=true;
+    el('corner-preview').classList.remove('scan-suggestion');
     el('corner-lines').setAttribute('points', '');
     el('keep-playing').textContent = restore ? 'Kamerasız devam et' : 'Kamerasız oyna';
     el('tracking-tip').textContent = 'Oyun bekliyor. Yüzeyin desenli bir bölümünü göster.';
@@ -375,11 +378,16 @@ export class KaleMuhafiziAR {
     for(const [i,p] of data.corners.entries())if(p&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1){
       const mark=document.createElement('span');mark.textContent=String(i+1);mark.style.left=p.x*100+'%';mark.style.top=p.y*100+'%';marks.append(mark);
     }
-    el('corner-lines').setAttribute('points',data.corners.map(p=>[p.x*100,p.y*100].join(',')).join(' '));
+    const candidate=data.candidate??[];
+    const suggested=!data.count&&candidate.length===4;
+    el('calibration-accept').hidden=!suggested;
+    el('corner-preview').classList.toggle('scan-suggestion',suggested);
+    const outline=suggested?[...candidate,candidate[0]]:data.corners;
+    el('corner-lines').setAttribute('points',outline.map(p=>[p.x*100,p.y*100].join(',')).join(' '));
     el('calibration-undo').disabled=!data.count;
-    const status={weak:'Desen yetersiz. Sol üst köşeyi ve masa içini göster.',lost:'Önceki taranan alana dön; yeni köşe doğrulanmadı.',duplicate:'Bu köşe zaten seçildi.',invalid:'Köşe sırası veya alan geçersiz. Başka konum seç.',empty:'Sol üst köşeye dokun.',complete:'Alan doğrulanıyor…'};
+    const status={suggested:'Yüzey sınırı adayı bulundu. Onayla veya köşeleri elle seç.',searching:'Yüzey aranıyor · Sol üst köşeye dokunabilirsin.',moved:'Sınır değişti. Telefonu kısa süre sabit tut.',weak:'Desen yetersiz. Sol üst köşeyi ve masa içini göster.',lost:'Önceki taranan alana dön; yeni köşe doğrulanmadı.',duplicate:'Bu köşe zaten seçildi.',invalid:'Köşe sırası veya alan geçersiz. Başka konum seç.',empty:'Sol üst köşeye dokun.',complete:'Alan doğrulanıyor…'};
     el('calibration-instruction').textContent=status[data.status]??(data.count+1)+'/4 · '+corners[data.count]+' köşeye dokun';
-    el('calibration-tip').textContent='Canlı tarama · '+data.count+'/4 köşe · '+data.tiles+' doğrulanan referans. Telefonu aynı yüzey üzerinde gezdir.';
+    el('calibration-tip').textContent=(suggested?'Önerilen sınırın aynı masaya ait olduğunu kontrol et. ':'')+'Canlı tarama · '+data.count+'/4 köşe · '+data.tiles+' doğrulanan referans. Telefonu aynı yüzey üzerinde gezdir.';
   }
   showCorners() {
     const n = this.corners.length;

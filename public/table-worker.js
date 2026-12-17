@@ -22,6 +22,18 @@ self.onmessage = ({ data }) => {
       const gray = own(new cv.Mat());
       cv.cvtColor(input, gray, cv.COLOR_RGBA2GRAY);
       if(scan){
+        if(scan.action==='preview'){
+          const candidate=surfaceCandidate(gray);
+          return {type:'scan',status:candidate?'suggested':'searching',count:0,tiles:0,corners:[],candidate:candidate?.map(([x,y])=>({x:x/width,y:y/height}))??[]};
+        }
+        if(scan.action==='auto'){
+          const candidate=surfaceCandidate(gray);
+          const old=scan.candidate?.map(p=>[p.x*width,p.y*height]);
+          if(!candidate||!old||old.length!==4||Math.max(...candidate.map((p,i)=>distance(p,old[i])))>Math.min(width,height)*.045)
+            return {type:'scan',status:'moved',count:0,tiles:0,corners:[],candidate:[]};
+          model?.dispose();model=new PlanarScan();
+          return model.auto(gray,candidate);
+        }
         if(scan.action==='start'){model?.dispose();model=new PlanarScan();}
         if(!(model instanceof PlanarScan))return {type:'scan',status:'lost',corners:[],count:0,tiles:0};
         return model.observe(gray,scan);
@@ -499,6 +511,10 @@ class PlanarScan{
   if(found){this.preferred=found.i;this.metrics={...found.metrics,keyframes:this.tiles.length-1};}
   return found;
  }
+ auto(gray,quad){
+  if(!this.addTile(gray,quad,[1,0,0,0,1,0,0,0,1]))return this.result(gray,null,'weak');
+  this.corners=quad;this.finished=true;return {...this.result(gray,[1,0,0,0,1,0,0,0,1],'complete'),type:'scan-complete'};
+ }
  observe(gray,cmd){
   const tap=cmd.point?[cmd.point.x*gray.cols,cmd.point.y*gray.rows]:null;
   if(cmd.action==='start'){
@@ -550,4 +566,40 @@ class PlanarScan{
   const quad=this.corners.map(p=>project(located.h,p));
   return quad.every(p=>p.every(Number.isFinite))?quad:null;
  }
+}
+
+ 
+// Geometric proposal only, never proof of a horizontal physical table.
+function orderedRect(points){
+ const cx=points.reduce((s,p)=>s+p[0],0)/4,cy=points.reduce((s,p)=>s+p[1],0)/4;
+ const ordered=points.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+ let i=0;for(let j=1;j<4;j++)if(ordered[j][0]+ordered[j][1]<ordered[i][0]+ordered[i][1])i=j;
+ return [...ordered.slice(i),...ordered.slice(0,i)];
+}
+function surfaceCandidate(gray){
+ try{return scope(own=>{
+  const blurred=own(new cv.Mat()),edges=own(new cv.Mat());
+  cv.GaussianBlur(gray,blurred,new cv.Size(5,5),0);
+  cv.Canny(blurred,edges,45,120);
+  const kernel=own(cv.Mat.ones(3,3,cv.CV_8UC1));cv.dilate(edges,edges,kernel);
+  const contours=own(new cv.MatVector()),hierarchy=own(new cv.Mat());
+  cv.findContours(edges,contours,hierarchy,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
+  let best=null,largest=gray.rows*gray.cols*.14;
+  for(let i=0;i<Math.min(contours.size(),400);i++){
+   const contour=contours.get(i);
+   try{
+    const a=Math.abs(cv.contourArea(contour));if(a<largest||a>gray.rows*gray.cols*.87)continue;
+    const approx=new cv.Mat();
+    try{
+     cv.approxPolyDP(contour,approx,.022*cv.arcLength(contour,true),true);
+     if(approx.rows!==4||!cv.isContourConvex(approx))continue;
+     const q=orderedRect(Array.from({length:4},(_,j)=>[approx.data32S[j*2],approx.data32S[j*2+1]]));
+     if(!scanQuad(q)||q.some(([x,y])=>x<8||y<8||x>gray.cols-8||y>gray.rows-8))continue;
+     if(q.some((v,j)=>distance(v,q[(j+1)%4])<Math.min(gray.cols,gray.rows)*.17))continue;
+     best=q;largest=a;
+    }finally{approx.delete();}
+   }finally{contour.delete();}
+  }
+  return best;
+ });}catch{return null;}
 }
