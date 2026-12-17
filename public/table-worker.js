@@ -14,13 +14,18 @@ self.onmessage = ({ data }) => {
       model = null;
       return;
     }
-    const { width, height, rgba, points, epoch } = data;
+    const { width, height, rgba, points, epoch, scan } = data;
     const started = performance.now();
     const result = scope((own) => {
       const input = own(new cv.Mat(height, width, cv.CV_8UC4));
       input.data.set(new Uint8Array(rgba));
       const gray = own(new cv.Mat());
       cv.cvtColor(input, gray, cv.COLOR_RGBA2GRAY);
+      if(scan){
+        if(scan.action==='start'){model?.dispose();model=new PlanarScan();}
+        if(!(model instanceof PlanarScan))return {type:'scan',status:'lost',corners:[],count:0,tiles:0};
+        return model.observe(gray,scan);
+      }
       if (points) {
         model?.dispose();
         model = new Table(
@@ -439,4 +444,110 @@ class Table {
     }
     return pose;
   }
+}
+
+ 
+// Bounded planar atlas. Each tile has its own verified image patches and a
+// transform to the immutable seed coordinate system. This is not metric SLAM.
+const SCAN_TILES=6;
+function mul3(a,b){
+ return Array.from({length:9},(_,k)=>{const i=Math.floor(k/3),j=k%3;return a[i*3]*b[j]+a[i*3+1]*b[j+3]+a[i*3+2]*b[j+6];});
+}
+function scanQuad(points){
+ if(points.length!==4||points.some(p=>!p.every(Number.isFinite)))return false;
+ const turns=points.map((a,i)=>{const b=points[(i+1)%4],c=points[(i+2)%4];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);});
+ return Math.min(...turns)>100&&Math.max(...turns)<Math.min(...turns)*20;
+}
+function tileQuad(gray,first){
+ const w=gray.cols,h=gray.rows;
+ const x=first?Math.max(w*.04,first[0]+w*.025):w*.20;
+ const y=first?Math.max(h*.05,first[1]+h*.025):h*.23;
+ const r=first?Math.min(w*.96,x+w*.64):w*.80;
+ const b=first?Math.min(h*.95,y+h*.40):h*.77;
+ return r-x>w*.20&&b-y>h*.15?[[x,y],[r,y],[r,b],[x,b]]:null;
+}
+class PlanarScan{
+ constructor(){this.tiles=[];this.corners=[];this.keyframes=[];this.finished=false;this.preferred=0;this.stable=0;this.lastLearn=-Infinity;}
+ dispose(){for(const t of this.tiles)t.table.dispose();this.tiles=[];}
+ get features(){return this.tiles[0]?.table.features??[];}
+ addTile(gray,quad,rootToFrame){
+  if(!quad||this.tiles.length>=SCAN_TILES)return false;
+  const table=new Table(gray,quad);
+  if(!table.usable){table.dispose();return false;}
+  const center=project(inverse3(rootToFrame),[gray.cols/2,gray.rows/2]);
+  this.tiles.push({table,rootToFrame,center});return true;
+ }
+ locate(gray){
+  // Prefer the last observed tile, but check seed independently when possible.
+  const order=[this.preferred,0,...this.tiles.map((_,i)=>i)].filter((v,i,a)=>a.indexOf(v)===i);
+  let found=null;
+  for(const i of order){
+   const tile=this.tiles[i];if(!tile)continue;
+   const pose=tile.table.track(gray);if(!pose)continue;
+   const h=mul3(tile.table.lastTransform,tile.rootToFrame);
+   if(!inverse3(h))continue;
+   if(found){
+    const refs=this.tiles[0].table.quad;
+    const err=Math.max(...refs.map(p=>distance(project(h,p),project(found.h,p))));
+    if(!Number.isFinite(err)||err>12)return null;
+    if(i===0)found={h,i,metrics:tile.table.metrics};
+    break;
+   }
+   found={h,i,metrics:tile.table.metrics};
+   if(i===0||!this.tiles[0]||this.tiles.length===1)break;
+  }
+  if(found){this.preferred=found.i;this.metrics={...found.metrics,keyframes:this.tiles.length-1};}
+  return found;
+ }
+ observe(gray,cmd){
+  const tap=cmd.point?[cmd.point.x*gray.cols,cmd.point.y*gray.rows]:null;
+  if(cmd.action==='start'){
+   if(!tap||!this.addTile(gray,tileQuad(gray,tap),[1,0,0,0,1,0,0,0,1]))return this.result(gray,null,'weak');
+   this.corners=[tap];return this.result(gray,[1,0,0,0,1,0,0,0,1],'ok');
+  }
+  if(cmd.action==='undo'){this.corners.pop();if(!this.corners.length){this.dispose();return this.result(gray,null,'empty');}}
+  if(!this.tiles.length)return this.result(gray,null,'weak');
+  const located=this.locate(gray);
+  if(!located){this.stable=0;return this.result(gray,null,'lost');}
+  const {h,metrics}=located,inv=inverse3(h);
+  if(!this.finished&&cmd.action==='tap'&&tap){
+   const point=project(inv,tap);
+   if(!point.every(Number.isFinite)||this.corners.some(p=>distance(p,point)<12))return this.result(gray,h,'duplicate');
+   const next=[...this.corners,point];
+   if(next.length===4&&!scanQuad(next))return this.result(gray,h,'invalid');
+   this.corners=next;
+   if(next.length===4){
+    const projected=next.map(p=>project(h,p));
+    // Large/offscreen quads are allowed; only reject invalid/degenerate geometry.
+    if(!projected.every(p=>p.every(Number.isFinite))){this.corners.pop();return this.result(gray,h,'invalid');}
+    this.finished=true;
+    return {...this.result(gray,h,'complete'),type:'scan-complete'};
+   }
+  }
+  // Expand only while the user is scanning and strong overlapping evidence
+  // exists over several frames. No disconnected frame can create a new tile.
+  if(!this.finished&&keyframeQuality(metrics)){
+   this.stable++;
+   const now=performance.now(),center=project(inv,[gray.cols/2,gray.rows/2]);
+   if(this.stable>=3&&now-this.lastLearn>1400&&center.every(Number.isFinite)&&
+     this.tiles.every(t=>distance(t.center,center)>Math.min(gray.cols,gray.rows)*.23)){
+    const quad=tileQuad(gray,null),support=this.tiles[located.i].table.to??[];
+    if(quad&&support.filter(([x,y])=>x>quad[0][0]&&x<quad[2][0]&&y>quad[0][1]&&y<quad[2][1]).length>=18){
+     this.lastLearn=now;
+     if(this.addTile(gray,quad,h))this.stable=0;
+    }
+   }
+  }else this.stable=0;
+  return this.result(gray,h,'ok');
+ }
+ result(gray,h,status){
+  return {type:'scan',status,count:this.corners.length,tiles:this.tiles.length,
+   corners:h?this.corners.map(p=>project(h,p)).map(([x,y])=>({x:x/gray.cols,y:y/gray.rows})):[],
+   ...this.metrics};
+ }
+ track(gray){
+  const located=this.locate(gray);if(!located||!this.finished)return null;
+  const quad=this.corners.map(p=>project(located.h,p));
+  return quad.every(p=>p.every(Number.isFinite))?quad:null;
+ }
 }

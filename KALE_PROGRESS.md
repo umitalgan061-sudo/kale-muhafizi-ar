@@ -60,3 +60,6 @@ Optional plane polygons, bounded footprint sampling and truthful unknown fallbac
 
 ## Elemental combat and tower candidate
 Fire and poison have bounded localized damage over simulation time; ice slows and repeated cold freezes, heat/cold counter each other, dark weakens attack/recharge, lightning drains energy or chains to two nearby enemies, wind/rock may knock back reflected targets. Fire and ice tower upgrades launch real allied projectiles. Existing 44 roster and 10 ranged count remain; no claim of 44 individual abilities, holy system or persistent area zones. Five new tests. CI and device verification separately required.
+
+## Live multi-view planar calibration candidate
+Default camera flow uses live per-frame taps, bounded verified planar atlas, immutable seed-coordinate corners, projected marks, undo and explicit legacy fallback. Added transform tests and real browser synthetic moving-camera calibration. No physical device validation or metric SLAM claim.

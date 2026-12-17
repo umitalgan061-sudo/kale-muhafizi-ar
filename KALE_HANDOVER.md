@@ -8,3 +8,5 @@ New candidate: original PNG albedo/normal/roughness maps and bounded Rapier rubb
 Next candidate adds optional plane-detection footprint and anchor displacement guard. No device validation, persistent anchors or native AR claim. Continue physical colliders, actual external assets and game depth after quality gates.
 
 Elemental/tower candidate: verify CI, preserve existing gameplay. Remaining: full unique roster abilities and seven boss encounter effects, physical wall colliders, externally verified assets, campaign/persistence, ARCore/ARKit and phone performance. No paid services.
+
+Live planar scan candidate: verify CI and deployment. Continue WebXR multi-corner metric placement, native AR, automatic boundary proposals, tested wider-than-frame coverage and hardware testing. Keep legacy single-frame mode available.
