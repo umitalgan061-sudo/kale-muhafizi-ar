@@ -73,7 +73,7 @@ export class XRWorldTracker {
    this.error=String(error?.message??error);
    if(this.session===session)this.release();
    if(session)try{await session.end();}catch{}
-   if(token===this.epoch||!this.session)g.renderer.xr.enabled=false;
+   if((token===this.epoch||!this.session)&&g.renderer?.xr)g.renderer.xr.enabled=false;
    return false;
   }finally{this.pending=false;}
  }
