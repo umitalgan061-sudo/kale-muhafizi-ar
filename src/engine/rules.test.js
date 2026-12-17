@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {waveComposition,enemyKind,enemyHealth,waveBonus,comboMultiplier,repairAfterWave,ComboTracker,loadBest,saveBest,isBossWave,COMBO_WINDOW} from './rules.js';
 
 test('waves grow, cap and end with exactly one boss every fifth wave',()=>{
-  assert.deepEqual(waveComposition(1),{total:5,interval:1.45,boss:false});
+  assert.deepEqual(waveComposition(1),{total:8,interval:1.96,boss:false});
   assert.equal(waveComposition(30).total,70);assert.equal(waveComposition(40).interval,.42);
   for(const w of [5,10,15])assert.equal(isBossWave(w),true);
   for(const w of [1,4,6,9])assert.equal(isBossWave(w),false);

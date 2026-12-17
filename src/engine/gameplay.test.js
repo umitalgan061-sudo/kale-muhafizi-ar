@@ -114,13 +114,13 @@ test('finite wave spawns exact count and awards completion bonus once', async ()
   try {
     g.gameEngine.startWave(1);
     assert.equal(g.enemyManager.isWaveComplete(), false);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       g.enemyManager.spawnTimer = 0;
       g.enemyManager.beforePhysics(0.01);
       g.enemyManager.enemies.forEach((e) => e.die());
       g.enemyManager.update(0.01);
     }
-    assert.equal(g.enemyManager.spawned, 5);
+    assert.equal(g.enemyManager.spawned, 8);
     assert.equal(g.enemyManager.isWaveComplete(), true);
     const score = g.score;
     g.gameEngine.update(0.1);
@@ -141,7 +141,7 @@ test('damaged wave earns the plain bonus and the boss cannot be grabbed but dies
   try {
     g.gameEngine.startWave(2);
     g.castleHealth -= 7;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       g.enemyManager.spawnTimer = 0;
       g.enemyManager.beforePhysics(0.01);
       g.enemyManager.enemies.forEach((e) => e.die());
@@ -205,6 +205,56 @@ test('an enemy landing near the long edge resumes walking instead of blocking th
     assert.ok(e.position.x < 0.69);
     e.cleanup();
   } finally {
+    g.physicsWorld.cleanup();
+  }
+});
+
+test('the opening battle and reward banner give time before the first upgrade', async () => {
+  const g = fixture();
+  await g.physicsWorld.init();
+  try {
+    let elapsed = 0;
+    g.offerUpgrade = () => {
+      g.gameState = 'upgrade';
+    };
+    g.gameEngine.startWave(1);
+    while (g.gameState === 'playing' && elapsed < 25) {
+      const dt = 1 / 60;
+      elapsed += dt;
+      g.enemyManager.beforePhysics(dt);
+      g.physicsWorld.update(dt);
+      for (const e of g.enemyManager.enemies) if (e.state === 'walking') e.die();
+      g.enemyManager.update(dt);
+      g.gameEngine.update(dt);
+    }
+    assert.equal(g.gameState, 'upgrade');
+    assert.ok(elapsed >= 16.9 && elapsed < 17.5);
+    assert.equal(g.enemiesKilled, 8);
+  } finally {
+    g.enemyManager.reset();
+    g.physicsWorld.cleanup();
+  }
+});
+
+test('the castle is hit at the end of the windup and grabbing interrupts the attack', async () => {
+  const g = fixture();
+  await g.physicsWorld.init();
+  try {
+    const e = new Enemy(new THREE.Vector3(0.25, 0, 0), g);
+    g.enemyManager.enemies.push(e);
+    e.state = 'walking';
+    e.beforePhysics(0.01);
+    assert.equal(e.state, 'attacking');
+    e.beforePhysics(0.3);
+    assert.equal(g.castleHealth, 100);
+    e.beforePhysics(0.07);
+    assert.equal(g.castleHealth, 93);
+    e.beforePhysics(1.3);
+    assert.ok(e.grab('test', e.position));
+    e.beforePhysics(0.4);
+    assert.equal(g.castleHealth, 93);
+  } finally {
+    g.enemyManager.reset();
     g.physicsWorld.cleanup();
   }
 });

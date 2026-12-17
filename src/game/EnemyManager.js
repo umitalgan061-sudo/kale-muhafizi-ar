@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Warriors, period, windup } from './Warriors.js';
 import { ENEMY_KINDS, enemyKind, enemyHealth, waveComposition } from '../engine/rules.js';
 const KIND_COLORS = { grunt: 0x9c2e36, runner: 0xcfa333, tank: 0x5a626c, boss: 0x3b1f4f };
 
@@ -22,7 +23,8 @@ export class Enemy {
     this.damage = this.def.damage;
     this.thrownTime = 0;
     this.radius = this.kind === 'boss' ? 0.11 : 0.07;
-    this.model = this.createMesh();
+    this.warrior = game.enemyManager?.warriors?.create(this.kind);
+    this.model = this.warrior ? this.createWarrior() : this.createMesh();
     this.mesh = new THREE.Group();
     this.mesh.add(this.model);
     this.mesh.matrixAutoUpdate = false;
@@ -32,6 +34,15 @@ export class Enemy {
     this.rigid.setGravityScale(0, true);
     this.collider.setSensor(true);
   }
+  createWarrior() {
+    const g = new THREE.Group();
+    this.warrior.root.scale.setScalar(0.248);
+    this.mark = this.game.enemyManager.warriors.marker(this.kind);
+    g.add(this.warrior.root, this.mark);
+    g.scale.setScalar(this.def.scale);
+    return g;
+  }
+  // Lightweight fallback for unavailable assets and headless physics.
   createMesh() {
     const group = new THREE.Group();
     const color = KIND_COLORS[this.kind];
@@ -151,10 +162,12 @@ export class Enemy {
     }
     const v = this.rigid.linvel();
     if (dist < (this.kind === 'boss' ? 0.31 : 0.27)) {
+      if (this.state !== 'attacking')
+        this.attackCooldown = Math.max(this.attackCooldown, windup(this.kind));
       this.state = 'attacking';
       this.rigid.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       if (this.attackCooldown === 0) {
-        this.attackCooldown = this.kind === 'boss' ? 2 : 1.4;
+        this.attackCooldown = period(this.kind);
         this.game.damageCastle(this.damage);
         this.game.audioManager.playCastleHit();
         this.game.vfx?.burst(this.position, 0xb8a07a, this.kind === 'boss' ? 18 : 8, 0.55);
@@ -185,15 +198,34 @@ export class Enemy {
       this.die();
       return;
     }
-    if (this.state === 'walking' || this.state === 'attacking' || this.state === 'climbing') {
+    const assets = this.game.enemyManager?.warriors;
+    if (!this.warrior && assets?.models.has(this.kind)) {
+      this.releaseFallback();
+      this.mesh.remove(this.model);
+      this.warrior = assets.create(this.kind);
+      this.model = this.createWarrior();
+      this.mesh.add(this.model);
+      this.legs = this.arms = null;
+    }
+    const airborne = this.state === 'held' || this.state === 'thrown';
+    if (!airborne) {
       this.model.rotation.set(0, Math.atan2(-p.x, -p.z), 0);
-      this.phase += dt * (this.state === 'attacking' ? 9 : 13);
-      this.legs.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI) * 0.72));
-      this.arms.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI + Math.PI) * 0.65));
+      this.phase +=
+        dt *
+        (this.state === 'attacking' ? 4 : this.kind === 'runner' ? 10.8 : this.kind === 'boss' ? 3.4 : 7);
     } else if (this.state === 'thrown') {
       this.model.rotation.x += dt * 8;
       this.model.rotation.z += dt * 5;
     } else this.model.rotation.set(0, 0, 0);
+    if (this.warrior) {
+      this.warrior.pose(this.state, this.phase, this.attackCooldown, this.climb);
+      this.mark.visible = !airborne && this.state !== 'climbing';
+      this.mark.material.opacity =
+        this.state === 'attacking' && this.attackCooldown <= windup(this.kind) ? 1 : 0.68;
+    } else {
+      this.legs.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI) * 0.72));
+      this.arms.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + i * Math.PI + Math.PI) * 0.65));
+    }
   }
   grab(id, pos) {
     if (this.isDead || this.holder || this.state === 'climbing' || !this.def.grabbable) return false;
@@ -266,18 +298,27 @@ export class Enemy {
     }
     // Actual removal is deferred to manager update, outside Rapier event callbacks.
   }
+  releaseFallback() {
+    const materials = new Set(),
+      geometries = new Set();
+    this.model.traverse((o) => {
+      if (o.geometry) geometries.add(o.geometry);
+      if (o.material) materials.add(o.material);
+    });
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
+  }
   cleanup() {
     this.game.physicsWorld.removeBody(this);
     if (this.mesh) {
       this.game.scene.remove(this.mesh);
-      const materials = new Set(),
-        geometries = new Set();
-      this.mesh.traverse((o) => {
-        if (o.geometry) geometries.add(o.geometry);
-        if (o.material) materials.add(o.material);
-      });
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
+      if (this.warrior) {
+        this.warrior.dispose();
+        this.mark.material.dispose();
+        this.mesh = null;
+        return;
+      }
+      this.releaseFallback();
       this.mesh = null;
     }
   }
@@ -290,7 +331,19 @@ export class EnemyManager {
     this.total = 0;
     this.spawnTimer = 0;
   }
-  async init() {}
+  async init() {
+    this.warriors = new Warriors();
+    const loaded = this.warriors.prepare();
+    // Don't block access to the camera or a practice game on slow connections.
+    let timer;
+    await Promise.race([
+      loaded,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 6000);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
   startWave(wave) {
     this.reset();
     const c = waveComposition(wave);

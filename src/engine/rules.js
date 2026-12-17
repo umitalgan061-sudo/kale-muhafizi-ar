@@ -20,8 +20,8 @@ export const isBossWave = (wave) => wave > 0 && wave % BOSS_EVERY === 0;
 export function waveComposition(wave) {
   const n = Math.max(1, Math.floor(wave));
   return {
-    total: Math.min(70, 5 + (n - 1) * 3),
-    interval: Math.max(0.42, 1.45 - (n - 1) * 0.09),
+    total: Math.min(70, Math.max(6 + n * 2, 2 + n * 3)),
+    interval: Math.max(0.42, 1.45 - (n - 1) * 0.09) + Math.max(0, 4 - n) * 0.17,
     boss: isBossWave(n),
   };
 }
