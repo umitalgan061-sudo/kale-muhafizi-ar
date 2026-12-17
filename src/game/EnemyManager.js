@@ -342,7 +342,11 @@ export class EnemyManager {
     this.lineup = [];
   }
   async init() {
-    this.warriors = new Warriors();
+    // Several models may finish loading between two animation frames.
+    // Keep each one until its temporary stand-in can be swapped out.
+    this.warriors = new Warriors((id) =>
+      this.enemies.some((e) => !e.isDead && e.modelId === id && e.warrior?.kind !== id),
+    );
     const loaded = this.warriors.prepare();
     // Don't block access to the camera or a practice game on slow connections.
     let timer;

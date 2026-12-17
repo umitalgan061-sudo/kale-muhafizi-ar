@@ -56,6 +56,7 @@ export class Armory {
         this.select(this.index + (e.key === 'ArrowRight' ? 1 : -1));
     });
     on(this.stage, 'pointerdown', (e) => {
+      if (!this.actor || e.target.closest('button')) return;
       this.stage.setPointerCapture(e.pointerId);
       this.start = e.clientX;
       this.base = this.angle;

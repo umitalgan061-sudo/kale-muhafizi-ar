@@ -54,6 +54,13 @@ try {
     assert.deepEqual(unit, [kind, true, true, true, 14]);
     await page.locator('#unit-next').click();
   }
+  // A retry tap must reach the button, even on the draggable preview.
+  await page.route('**/units/shogun.glb', (route) => route.abort(), { times: 1 });
+  await page.selectOption('#unit-picker', 'shogun');
+  await page.waitForSelector('#unit-retry');
+  assert.equal(await page.isDisabled('#unit-pick'), true);
+  await page.locator('#unit-retry').tap();
+  await page.waitForFunction(() => game.armory.actor?.kind === 'shogun');
   const ids = await page
     .locator('#unit-picker option')
     .evaluateAll((options) => options.map((o) => o.value));
@@ -124,7 +131,7 @@ try {
   await page.locator('[data-upgrade=force]').click();
   assert.deepEqual(await page.evaluate(() => [game.currentWave, game.defense.blastDamage]), [2, 115]);
   // New gameplay systems run in a real browser: boss wave, boss bar, combos, VFX buffer, best score.
-  const features = await page.evaluate(() => {
+  const features = await page.evaluate(async () => {
     const g = window.game;
     g.gameEngine.startWave(5);
     const em = g.enemyManager;
@@ -132,6 +139,10 @@ try {
       em.spawnTimer = 0;
       em.beforePhysics(0.01);
     }
+    await Promise.all([...em.warriors.pending.values()]);
+    em.update(0);
+    const allLoaded =
+      em.enemies.length === em.total && em.enemies.every((e) => e.warrior?.kind === e.modelId);
     const boss = em.enemies.find((e) => e.kind === 'boss');
     const bossBar = !document.getElementById('boss-bar').hidden;
     const grabbed = boss?.grab('probe', boss.position) ?? null;
@@ -139,6 +150,7 @@ try {
     em.update(0.01);
     g.vfx.update(0.016);
     return {
+      allLoaded,
       boss: Boolean(boss),
       bossBar,
       grabbed,
@@ -147,6 +159,7 @@ try {
       best: document.getElementById('best-display').textContent,
     };
   });
+  assert.equal(features.allLoaded, true);
   assert.equal(features.boss, true);
   assert.equal(features.bossBar, true);
   assert.equal(features.grabbed, false);

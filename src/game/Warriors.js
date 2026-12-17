@@ -23,7 +23,8 @@ function release(scene) {
 // One copy of the mesh, material and textures per archetype. Each soldier
 // gets its own bone hierarchy, so strikes and strides never reset a neighbour.
 export class Warriors {
-  constructor() {
+  constructor(isWaiting = () => false) {
+    this.isWaiting = isWaiting;
     this.models = new Map();
     this.pending = new Map();
     this.active = new Map();
@@ -36,7 +37,14 @@ export class Warriors {
   trim(keep) {
     for (const [id, scene] of this.models) {
       if (this.models.size <= 10) break;
-      if (id === keep || roles[id] || this.active.has(id) || this.upcoming.includes(id)) continue;
+      if (
+        id === keep ||
+        roles[id] ||
+        this.active.has(id) ||
+        this.upcoming.includes(id) ||
+        this.isWaiting(id)
+      )
+        continue;
       this.models.delete(id);
       release(scene);
     }
