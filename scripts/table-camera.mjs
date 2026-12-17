@@ -205,7 +205,7 @@ export async function testWideScan(){
  });
  const frame=async(x,y,action,point)=>{
   ctx.clearRect(0,0,640,480);ctx.drawImage(source,-x,-y);
-  const scan={action};if(point)scan.point={x:(point[0]-x)/640,y:(point[1]-y)/480};
+  const scan=action?{action}:undefined;if(point)scan.point={x:(point[0]-x)/640,y:(point[1]-y)/480};
   return send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan});
  };
  try{
@@ -215,6 +215,11 @@ export async function testWideScan(){
   ctx.drawImage(source,0,0,500,350,70,65,500,350);
   let r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan:{action:'preview'}});
   if(r.candidate?.length!==4)throw Error('surface proposal '+JSON.stringify(r));
+  const candidate=r.candidate;
+  r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan:{action:'auto',candidate:candidate.map(p=>({...p,x:p.x+.15}))}});
+  if(r.status!=='moved')throw Error('stale auto proposal accepted '+JSON.stringify(r));
+  r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480,scan:{action:'auto',candidate}});
+  if(r.type!=='scan-complete')throw Error('auto confirmation '+JSON.stringify(r));
   const q=[[80,90],[850,90],[850,550],[80,550]];
   r=await frame(0,0,'start',q[0]);if(r.count!==1)throw Error('wide start '+JSON.stringify(r));
   for(let i=0;i<5;i++){r=await frame(195,0,'observe');if(r.status!=='ok')throw Error('wide learn '+JSON.stringify(r));}
@@ -226,6 +231,12 @@ export async function testWideScan(){
   const maxError=Math.max(...r.corners.map((p,i)=>Math.hypot(p.x*640-q[i][0],p.y*480+120-q[i][1])));
   if(maxError>12)throw Error('wide map error '+maxError);
   if(r.corners[1].x<=1||r.corners[0].y>=0)throw Error('expected offscreen corners');
-  return {maxError,tiles:r.tiles};
+  const tiles=r.tiles;
+  r=await frame(255,120,null);if(r.type!=='pose')throw Error('play map '+JSON.stringify(r));
+  ctx.fillStyle='#777';ctx.fillRect(0,0,640,480);
+  r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480});
+  if(r.type!=='lost')throw Error('flat surface incorrectly accepted '+JSON.stringify(r));
+  r=await frame(255,120,null);if(r.type!=='pose')throw Error('play reacquisition '+JSON.stringify(r));
+  return {maxError,tiles,reacquired:true};
  }finally{worker.terminate();}
 }

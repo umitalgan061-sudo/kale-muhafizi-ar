@@ -69,3 +69,6 @@ Background local boundary detection before manual selection; confirmed outline i
 
 ## Metric WebXR four-corner candidate
 Independent world-space hit selections, conservative rectangular arena fit, dynamic metric scale and Rapier bounds, anchor offset and offscreen world tracking separation. Three unit tests and extended simulated XR lifecycle. Native phone validation outstanding.
+
+## Continuous mapping and lifecycle candidate
+Continued bounded tile learning during active gameplay, immutable selected boundary, separate map and projection status, rotation-safe selection, automatic proposal confirmation/loss/reacquisition browser regressions and three unit tests. Verify CI and production. Device tests still required.
