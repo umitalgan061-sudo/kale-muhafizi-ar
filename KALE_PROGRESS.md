@@ -54,3 +54,6 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - Three locally hosted, original 128x128 PNG material atlases (albedo, tangent normal, roughness) distinguish stone, timber, metal and slate. Procedural, not photographic or externally sourced. Existing vertex tint and baked section geometry retained.
 - A destroyed region spawns bounded Rapier dynamic rubble (max 24, four simulation seconds); repair, menu, restart and cleanup remove it. Shared geometry/material, local table coordinates, no new camera access. This does not add intact-wall colliders, pathfinding or externally sourced models.
 - Added tests for atlas UV separation, deterministic debris plan and real Rapier lifecycle. CI and device tests must be checked separately.
+
+## XR observed footprint and displacement guard candidate
+Optional plane polygons, bounded footprint sampling and truthful unknown fallback; placement rectangle, stale confirmation guard, native-anchor displacement freeze and local diagnostics. Added three geometric tests; actual Android/iOS verification remains required.

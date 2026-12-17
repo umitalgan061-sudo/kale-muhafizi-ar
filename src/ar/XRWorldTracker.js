@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assessPlane, poseDelta } from './XRPlacement.js';
 
 // Simulation units remain unchanged; the selected arena is 0.75 x 0.50 m.
 // A hit test verifies a horizontal surface, not the identity or full extent
@@ -28,6 +29,7 @@ export class XRWorldTracker {
   this.session=null;this.pending=false;this.closing=false;
   this.arena=new THREE.Matrix4();this.lastCandidate=null;
   this.status='unsupported';this.streak=0;this.goodFrames=0;
+  this.planeStatus='unknown';this.anchorShift=null;this.anchorAngle=null;
  }
  get busy(){return this.pending||this.closing||Boolean(this.session);}
  async supported(){
@@ -43,7 +45,7 @@ export class XRWorldTracker {
    // input must remain usable. No simultaneous getUserMedia stream.
    session=await this.xr.requestSession('immersive-ar',{
     requiredFeatures:['local','hit-test','dom-overlay'],
-    optionalFeatures:['anchors'],domOverlay:{root}
+    optionalFeatures:['anchors','plane-detection'],domOverlay:{root}
    });
    if(token!==this.epoch){await session.end();return false;}
    this.session=session;
@@ -61,8 +63,11 @@ export class XRWorldTracker {
    if(token!==this.epoch)throw Error('XR cancelled');
    g.renderer.xr.setReferenceSpace(this.reference);
    session.addEventListener('end',this.onEnd=()=>{if(this.session===session){this.release();g.xrEnded();}},{once:true});
-   this.reticle=new THREE.Mesh(new THREE.RingGeometry(.04,.052,32),new THREE.MeshBasicMaterial({color:0x8de9ad,side:THREE.DoubleSide}));
-   this.reticle.rotation.x=-Math.PI/2;this.reticle.visible=false;g.scene.add(this.reticle);
+   this.reticle=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-.375,.002,-.25),new THREE.Vector3(.375,.002,-.25),
+    new THREE.Vector3(.375,.002,.25),new THREE.Vector3(-.375,.002,.25)
+   ]),new THREE.LineBasicMaterial({color:0x8de9ad}));
+   this.reticle.visible=false;g.scene.add(this.reticle);
    g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);
    g.scene.updateMatrixWorld(true);
    this.status='placing';g.gameState='xr-placing';
@@ -82,6 +87,7 @@ export class XRWorldTracker {
   const token=this.epoch;
   this.placed=true;this.placeRequested=false;this.status='reference-space';
   this.pose=new THREE.Matrix4().fromArray(matrix);
+  this.initialPose=this.pose.clone();
   this.reticle.visible=false;this.hitSource?.cancel();this.hitSource=null;
   // createAnchor must be invoked in the live XR frame. The local pose remains
   // a separate, explicitly labelled fallback when anchors are not available.
@@ -106,18 +112,31 @@ export class XRWorldTracker {
    let hit=null,m=null;
    try{hit=view&&this.hitSource?frame.getHitTestResults(this.hitSource)[0]:null;m=hit?.getPose(this.reference)?.transform.matrix;}catch{}
    if(horizontalPose(m)){
-    const p=new THREE.Vector3(m[12],m[13],m[14]);
-    this.streak=this.lastCandidate&&p.distanceTo(this.lastCandidate)<.025?this.streak+1:1;
-    this.lastCandidate=p;this.reticle.position.copy(p);this.reticle.visible=true;
+    const candidate=new THREE.Matrix4().fromArray(m);
+    this.planeStatus=assessPlane(frame,this.reference,candidate);
+    const delta=this.lastCandidate?poseDelta(this.lastCandidate,candidate):null;
+    const stable=delta&&delta.shift<.025&&delta.angle<8;
+    if(!stable||this.planeStatus==='too-small')this.placeRequested=false;
+    this.streak=this.planeStatus==='too-small'?0:stable?Math.min(3,this.streak+1):1;
+    this.lastCandidate=candidate;
+    candidate.decompose(this.reticle.position,this.reticle.quaternion,this.reticle.scale);
+    this.reticle.material.color.setHex(this.planeStatus==='too-small'?0xff6666:this.planeStatus==='fits'?0x8de9ad:0xffca70);
+    this.reticle.visible=true;
     if(this.placeRequested&&this.streak>=3)this.place(hit,m);
-   }else{this.streak=0;this.lastCandidate=null;this.placeRequested=false;this.reticle.visible=false;}
-   g.xrStatus(this.streak>=3?'Hazır: merkez noktayı onayla.':'Telefonu yatay masaya doğru tut.',this.streak>=3);
+   }else{this.streak=0;this.lastCandidate=null;this.placeRequested=false;this.reticle.visible=false;this.planeStatus='unknown';}
+   g.xrStatus(this.planeStatus==='too-small'?'Algılanan yüzey küçük. Daha geniş alan seç.':
+    this.streak>=3?(this.planeStatus==='fits'?'Alan uygun: yerleştirmeyi onayla.':'75 × 50 cm alanı doğrula ve onayla.'):
+    'Telefonu yatay masaya doğru tut.',this.streak>=3);
    if(!this.placed){g.renderer.render(g.scene,g.camera);return;}
   }
   if(this.anchor){
    let pose=null;
    try{pose=frame.getPose(this.anchor.anchorSpace,this.reference);}catch{}
    this.pose=pose&&!pose.emulatedPosition&&horizontalPose(pose.transform.matrix)?new THREE.Matrix4().fromArray(pose.transform.matrix):null;
+   const delta=this.pose&&this.initialPose?poseDelta(this.initialPose,this.pose):null;
+   this.anchorShift=delta?.shift??null;this.anchorAngle=delta?.angle??null;
+   this.anchorJump=Boolean(delta&&(delta.shift>.08||delta.angle>15));
+   if(this.anchorJump)this.pose=null;
   }
   let good=Boolean(view&&this.pose&&!this.invalidated);
   if(good){
@@ -137,7 +156,8 @@ export class XRWorldTracker {
    if(g.gameState==='playing')g.simulate(time);
   }else{
    if(g.gameState==='playing'){g.inputManager.reset();g.audioManager.pauseAll();g.gameState='xr-lost';}
-   g.xrStatus(this.invalidated?'XR referansı değişti. Menüden yeniden yerleştir.':'Takip bekleniyor. Aynı masaya ve kaleye dön.',false);
+   g.xrStatus(this.invalidated?'XR referansı değişti. Menüden yeniden yerleştir.':
+    this.anchorJump?'Sabitleme konumu değişti. Takip düzelene kadar oyun bekliyor.':'Takip bekleniyor. Aynı masaya ve kaleye dön.',false);
   }
   g.diagnostics.frame(time);
   // Draw even while paused so the compositor receives a frame, but do not
@@ -159,7 +179,8 @@ export class XRWorldTracker {
   if(this.cameraSnapshot){g.camera.copy(this.cameraSnapshot);g.camera.updateMatrixWorld(true);this.cameraSnapshot=null;}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);g.scene.updateMatrixWorld(true);
   this.ready=this.placed=this.started=this.invalidated=this.placeRequested=false;
-  this.streak=this.goodFrames=0;this.lastCandidate=this.pose=this.viewProjection=null;this.status='ended';
+  this.streak=this.goodFrames=0;this.lastCandidate=this.pose=this.initialPose=this.viewProjection=null;this.status='ended';
+  this.planeStatus='unknown';this.anchorShift=this.anchorAngle=null;this.anchorJump=false;
  }
  async stop(){
   if(!this.session){if(this.pending)++this.epoch;return;}
