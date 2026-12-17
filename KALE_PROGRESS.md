@@ -24,3 +24,10 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - All 44 roster entries resolve a combat profile. Ten existing archers/casters use table-space projectiles with distinct ranges, visible flight and castle impact. Remaining melee variants retain current mechanics.
 - Bounded projectile pool, pause/loss freeze, wave completion waits for active shots, menu/reset cleanup. No claim of Rapier projectile collision or hand deflection: these remain pending.
 - Real-device testing, multi-keyframe localization, native AR, 7 distinct boss encounters, full character-specific tactics and remaining program not complete.
+
+## World anchoring/combat increment after PR #9
+- Bounded, verified multi-view descriptor keyframes (max 3 additional); each hypothesis must still pass original pixel verification. Learned views are not raw stored images and never learned during tracking loss. This is not SLAM or persistent world anchoring.
+- AR diagnostics adds measured recent latency average/max, geometric support, learned reference count and active physics/actors.
+- Swept table-space projectile collision against conservative castle/shield bounds; fast open-hand swipe reflection can hit enemy sphere. Reflection is based on table-plane projection, not measured hand depth. Existing damage reduction, projectile budget and pause/reset semantics preserved.
+- All 44 roster entries now have distinct stat signatures connected to health, movement, damage, armor, reach and impact resistance. This does not implement 44 unique special abilities or full Rapier body mass tuning.
+- Remaining: real WebXR/anchors, native AR and device tests; tactical group behaviors, elemental effects, bosses, castle destruction, upgrades, modes and performance measurements.

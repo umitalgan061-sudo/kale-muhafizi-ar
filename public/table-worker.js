@@ -30,7 +30,7 @@ self.onmessage = ({ data }) => {
         return { type: model.usable ? 'registered' : 'weak', features: model.features.length };
       }
       const pose = model.track(gray);
-      if (!pose) return { type: 'lost', features: model.features.length };
+      if (!pose) return { type: 'lost', features: model.features.length, keyframes: model.keyframes.length };
       return { type: 'pose', points: pose.map(([x, y]) => ({ x: x / width, y: y / height })), ...model.metrics };
     });
     self.postMessage({ ...result, epoch, workerMs: performance.now() - started });
@@ -220,11 +220,33 @@ function describe(gray, mask) {
     return { points, descriptors };
   });
 }
+// Map newly observed descriptor positions into the original, immutable reference.
+function inverse3(h) {
+  const [a,b,c,d,e,f,g,i,j] = h;
+  const inv = [e*j-f*i,c*i-b*j,b*f-c*e,f*g-d*j,a*j-c*g,c*d-a*f,d*i-e*g,b*g-a*i,a*e-b*d];
+  const det = a*inv[0]+b*inv[3]+c*inv[6];
+  return Number.isFinite(det) && Math.abs(det)>1e-10 ? inv.map(x=>x/det) : null;
+}
+const KEYFRAME_LIMIT = 3;
+function keyframeQuality(metrics) {
+  return metrics.matches >= 45 && metrics.support >= .64 && metrics.residualPx < 1.6;
+}
+function viewSignature(quad, gray) {
+  return quad.flatMap(([x,y])=>[x/gray.cols,y/gray.rows]);
+}
+function viewDistance(a,b) {
+  return Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+}
 class Table {
   constructor(gray, quad) {
     this.quad = quad;
     this.reference = gray.clone();
     this.previous = null;
+    this.keyframes = [];
+    this.keyCursor = 0;
+    this.stableFrames = 0;
+    this.lastKeyframeAt = -Infinity;
+    this.baseView = viewSignature(quad, gray);
     this.features = scope((own) => {
       const mask = own(cv.Mat.zeros(gray.rows, gray.cols, cv.CV_8UC1));
       cv.fillConvexPoly(mask, own(xy(quad, cv.CV_32SC2)), new cv.Scalar(255));
@@ -254,6 +276,8 @@ class Table {
     this.reference.delete();
     this.previous?.delete();
     this.orb.descriptors.delete();
+    for (const frame of this.keyframes) frame.descriptors.delete();
+    this.keyframes = [];
   }
   predict(gray) {
     if (!this.previous || this.previous.cols !== gray.cols || this.previous.rows !== gray.rows)
@@ -269,7 +293,7 @@ class Table {
     });
     return fit(from, to, gray);
   }
-  recognize(gray, scale = 1) {
+  recognize(gray, scale = 1, reference = this.orb) {
     return scope((own) => {
       let input = gray;
       if (scale !== 1) {
@@ -288,7 +312,7 @@ class Table {
       if (view.points.length < 12) return null;
       const matcher = own(new cv.BFMatcher(cv.NORM_HAMMING, false));
       const matches = own(new cv.DMatchVectorVector());
-      matcher.knnMatch(this.orb.descriptors, view.descriptors, matches, 2);
+      matcher.knnMatch(reference.descriptors, view.descriptors, matches, 2);
       const from = [],
         to = [],
         used = new Set();
@@ -298,7 +322,7 @@ class Table {
         const best = pair.get(0);
         if (best.distance > 60 || best.distance >= 0.79 * pair.get(1).distance || used.has(best.trainIdx))
           continue;
-        from.push(this.orb.points[best.queryIdx]);
+        from.push(reference.points[best.queryIdx]);
         const [x, y] = view.points[best.trainIdx];
         to.push([((x + 0.5) * gray.cols) / input.cols - 0.5, ((y + 0.5) * gray.rows) / input.rows - 0.5]);
         used.add(best.trainIdx);
@@ -359,8 +383,34 @@ class Table {
         return error < 2.4 ? sum + error * error : sum;
       }, 0);
       this.metrics = { features: this.features.length, candidates: candidates.length, matches: kept.length,
-        support: kept.length / candidates.length, residualPx: Math.sqrt(squared / kept.length) };
+        support: kept.length / candidates.length, residualPx: Math.sqrt(squared / kept.length),
+        inlierRatio: kept.length / from.length };
       return quad;
+    });
+  }
+  // Save descriptors only, never a second raw image. A candidate must have
+  // strong original-reference evidence and a distinct view; a keyframe can
+  // propose a pose but can never authorize it without verify().
+  rememberKeyframe(gray, pose) {
+    if (!keyframeQuality(this.metrics)) { this.stableFrames = 0; return; }
+    this.stableFrames++;
+    const now = performance.now();
+    if (this.stableFrames < 4 || now - this.lastKeyframeAt < 2400) return;
+    const signature = viewSignature(pose,gray);
+    if ([this.baseView,...this.keyframes.map(k=>k.signature)].some(s=>viewDistance(s,signature)<.12)) return;
+    const inverse = inverse3(this.lastTransform);
+    if (!inverse) return;
+    this.lastKeyframeAt = now;
+    scope(own=>{
+      const mask = own(cv.Mat.zeros(gray.rows,gray.cols,cv.CV_8UC1));
+      // Limit descriptors to neighborhoods already verified against the original.
+      for (const [x,y] of this.to) cv.circle(mask,new cv.Point(Math.round(x),Math.round(y)),18,new cv.Scalar(255),-1);
+      const view = describe(gray,mask);
+      if(view.points.length<24) { view.descriptors.delete(); return; }
+      const points = view.points.map(p=>project(inverse,p));
+      if(points.some(p=>!p.every(Number.isFinite))) { view.descriptors.delete(); return; }
+      if(this.keyframes.length>=KEYFRAME_LIMIT) this.keyframes.shift().descriptors.delete();
+      this.keyframes.push({points,descriptors:view.descriptors,signature});
     });
   }
   track(gray) {
@@ -368,6 +418,10 @@ class Table {
     // A rapid exposure change can break optical flow on a stationary phone.
     // Never reuse the old pose without a fresh match to the original pixels.
     if (!pose && this.previous && this.lastTransform) pose = this.verify(gray, this.lastTransform);
+    if (!pose && this.keyframes.length) {
+      const frame = this.keyframes[this.keyCursor++ % this.keyframes.length];
+      pose = this.verify(gray, this.recognize(gray, 1, frame));
+    }
     if (!pose) {
       for (const scale of this.near ? [0.48, 1, 0.3] : [1, 0.48, 0.3]) {
         pose = this.verify(gray, this.recognize(gray, scale));
@@ -377,8 +431,11 @@ class Table {
     if (!pose) {
       this.previous?.delete();
       this.previous = null;
+      this.stableFrames = 0;
     } else {
       this.near = area(pose) > area(this.quad) * 3;
+      this.rememberKeyframe(gray,pose);
+      this.metrics.keyframes = this.keyframes.length;
     }
     return pose;
   }
