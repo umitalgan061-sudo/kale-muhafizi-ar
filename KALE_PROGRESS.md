@@ -49,3 +49,8 @@ Run existing build, Node tests and browser smoke checks before merging. Device-l
 - PR #12 / 761c044 merged, 55 tests and production workflow passed, Render live.
 - Adds opt-in real immersive-ar request, local/viewer spaces, horizontal hit-test, explicit stable placement, optional native anchor, fixed metric scale, XR render loop, touch ray-plane mapping, pose/visibility freeze and lifecycle cleanup. Existing camera mode remains available. No native phone validation or cross-session anchors; no claim of table identity/extent, plane polygons, lighting/depth.
 - Adds renderer counters to diagnostics. Real PBR files, realistic characters, physical debris, elemental/progression/native work still outstanding.
+
+## Original material atlas and bounded physical debris
+- Three locally hosted, original 128x128 PNG material atlases (albedo, tangent normal, roughness) distinguish stone, timber, metal and slate. Procedural, not photographic or externally sourced. Existing vertex tint and baked section geometry retained.
+- A destroyed region spawns bounded Rapier dynamic rubble (max 24, four simulation seconds); repair, menu, restart and cleanup remove it. Shared geometry/material, local table coordinates, no new camera access. This does not add intact-wall colliders, pathfinding or externally sourced models.
+- Added tests for atlas UV separation, deterministic debris plan and real Rapier lifecycle. CI and device tests must be checked separately.

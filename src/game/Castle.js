@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CastleRegions, sections } from './CastleRegions.js';
+import { createCastleMaterialMaps, atlasUV } from './CastleMaterials.js';
+import { CastleRubble } from './CastleRubble.js';
 
 // Bake geometry per damage section, not per individual stone. Original procedural art.
 export class Castle {
@@ -16,6 +18,8 @@ export class Castle {
     this.mesh = new THREE.Group();
     this.mesh.matrixAutoUpdate = false;
     this.game.scene.add(this.mesh);
+    this.maps = createCastleMaterialMaps();
+    this.rubble = new CastleRubble(this.game, this.mesh);
     let parts = [], seed=749;
     const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
     const palette=[0x938879,0xa89b86,0x8f8372,0xb2a18c,0x9c9283,0x827b70];
@@ -25,13 +29,15 @@ export class Castle {
       const tint=new THREE.Color(color), colors=new Float32Array(g.attributes.position.count*3);
       for(let i=0;i<colors.length;i+=3)tint.toArray(colors,i);
       g.setAttribute('color',new THREE.BufferAttribute(colors,3));
+      const uv=g.attributes.uv;
+      if(uv) for(let i=0;i<uv.count;i++){const [u,v]=atlasUV(color,uv.getX(i),uv.getY(i));uv.setXY(i,u,v);}
       g.rotateY(angle).translate(x,y,z);parts.push(g);
     };
     const box=(x,y,z,w,h,d,color,angle=0)=>part(new THREE.BoxGeometry(w,h,d),color,x,y,z,angle);
     const stone=()=>palette[Math.floor(random()*palette.length)];
     const finish=(id)=>{
       const geo=mergeGeometries(parts);parts.forEach(g=>g.dispose());parts=[];
-      const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89,metalness:.03}));
+      const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:.03,...this.maps,normalScale:new THREE.Vector2(.45,.45)}));
       this.mesh.add(mesh);this.regionMeshes[id]=mesh;
     };
     const wall=(id,x,z,length,angle,gate=false)=>{
@@ -132,6 +138,7 @@ export class Castle {
   }
   show(visible) {
     this.mesh.visible = visible;
+    if(!visible)this.rubble.clear();
     this.refreshBoard();
   }
   refreshBoard(){
@@ -145,6 +152,7 @@ export class Castle {
     } else this.mesh.updateMatrix();
     this.archery.visible = (this.game.defense?.levels.archery ?? 0)>0;
     this.refreshBoard();
+    this.rubble.update(dt);
     for(const mesh of Object.values(this.regionMeshes))mesh.material.emissive.multiplyScalar(Math.exp(-dt*12));
     if(dt>0){this.flagTime+=dt;const p=this.flag.geometry.attributes.position;
       for(let i=0;i<p.count;i++)p.setZ(i,Math.sin(this.flagTime*5+this.flagRest[i*3]*60)*.006*(this.flagRest[i*3]+.035)/.07);
@@ -170,16 +178,23 @@ export class Castle {
   }
   setHealth(value,region){
     this.lastRegion=Object.hasOwn(sections,region)?region:'keep';
+    const before={...this.regions.hp};
     this.regions.setTotal(value,this.lastRegion);this.health=this.regions.total;
+    for(const id of Object.keys(sections)){
+      if(before[id]>0&&this.regions.hp[id]===0)this.rubble.collapse(id);
+      else if(before[id]===0&&this.regions.hp[id]>0)this.rubble.removeRegion(id);
+    }
     this.updateVisualDamage();
   }
   cleanup(){
-    const geometries=new Set(),materials=new Set(),textures=new Set();
+    this.rubble.cleanup();
+    const geometries=new Set(),materials=new Set(),textures=new Set(Object.values(this.maps));
     for(const root of [this.mesh,this.board]){root?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);});this.game.scene.remove(root);}
     for(const mat of materials){if(mat.map)textures.add(mat.map);mat.dispose();}
     for(const geo of geometries)geo.dispose();for(const tex of textures)tex.dispose();
   }
   reset() {
+    this.rubble.clear();
     this.health = this.maxHealth;
     this.regions.reset();this.lastRegion='keep';this.flagTime=0;
     this.setShield(false);
