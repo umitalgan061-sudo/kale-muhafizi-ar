@@ -233,6 +233,7 @@ export async function testWideScan(){
   if(r.corners[1].x<=1||r.corners[0].y>=0)throw Error('expected offscreen corners');
   const tiles=r.tiles;
   r=await frame(255,120,null);if(r.type!=='pose')throw Error('play map '+JSON.stringify(r));
+  if(!(r.mapCoverage>0&&r.mapCoverage<=1)||!(r.verifiedTiles>=1))throw Error('atlas coverage '+JSON.stringify(r));
   ctx.fillStyle='#777';ctx.fillRect(0,0,640,480);
   r=await send({rgba:ctx.getImageData(0,0,640,480).data,width:640,height:480});
   if(r.type!=='lost')throw Error('flat surface incorrectly accepted '+JSON.stringify(r));
