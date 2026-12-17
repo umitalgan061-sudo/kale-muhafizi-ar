@@ -5,13 +5,13 @@ const ranged = Object.freeze({
   greenwood: ['arrow', .49, 'Uzaktan ok atar. Okunu göndermeden yakala.'],
   bonebow: ['arrow', .46, 'Uzaktan ok atar; hızlı yaklaşır.'],
   stalker: ['arrow', .48, 'Uzaktan ok atar.'],
-  sylvan: ['arcane', .45, 'Uzaktan büyü mermisi gönderir.'],
-  shaman: ['arcane', .43, 'Uzaktan büyü mermisi gönderir.'],
-  frost: ['ice', .46, 'Uzaktan buz mermisi gönderir.'],
+  sylvan: ['wind', .45, 'Rüzgâr mermisi gönderir; geri yansıtıldığında düşmanı savurur.'],
+  shaman: ['poison', .43, 'Zehir mermisi zamanla hasar verir.'],
+  frost: ['ice', .46, 'Buz mermisi yavaşlatır; tekrarlanan isabet kısa süre dondurur.'],
   apprentice: ['arcane', .42, 'Uzaktan büyü mermisi gönderir.'],
-  sage: ['arcane', .47, 'Uzaktan büyü mermisi gönderir.'],
-  inferno: ['fire', .49, 'Uzaktan alev mermisi gönderir.'],
-  countess: ['arcane', .46, 'Uzaktan büyü mermisi gönderir.'],
+  sage: ['lightning', .47, 'Yıldırım enerji azaltır; yansıtıldığında yakındaki birliklere sıçrar.'],
+  inferno: ['fire', .49, 'Alev mermisi zamanla yanma hasarı verir.'],
+  countess: ['dark', .46, 'Karanlık büyü yenilenmeyi zayıflatır.'],
 });
 // [health multiplier, speed multiplier, damage multiplier, mass multiplier, armor reduction, melee reach]
 const variants = {

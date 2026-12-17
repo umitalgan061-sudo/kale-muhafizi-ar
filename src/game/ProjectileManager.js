@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { elementalEnemyImpact,elementalCastleImpact } from './ElementalStatus.js';
 
 const types = {
   arrow: { speed: 1.45, arc: .055, color: 0xf0d49c },
@@ -6,6 +7,10 @@ const types = {
   ice: { speed: 1.05, arc: .03, color: 0x8eeaff },
   arcane: { speed: .95, arc: .06, color: 0xd8a0ff },
   rock: { speed: .65, arc: .13, color: 0x918579 },
+  poison: {speed:.9,arc:.05,color:0x82d75b},
+  lightning:{speed:1.8,arc:.02,color:0xffe779},
+  wind:{speed:1.3,arc:.05,color:0xb1e4dd},
+  dark:{speed:.9,arc:.05,color:0x9354bc},
 };
 const MAX = 32;
 // Earliest segment contact, including a segment beginning inside a volume.
@@ -106,8 +111,10 @@ export class ProjectileManager {
         if(hit) {
           const at=a.lerp(b,hit.t);
           this.recycle(i);
-          if(hit.enemy)hit.enemy.takeDamage(p.damage);
-          else {this.game.damageCastle(p.damage,this.game.castle?.regions.target(at));this.game.audioManager.playCastleHit();}
+          if(hit.enemy){hit.enemy.takeDamage(p.damage);elementalEnemyImpact(this.game,hit.enemy,p.kind,p.damage,at);}
+          else {const region=this.game.castle?.regions.target(at);this.game.damageCastle(p.damage,region);
+            if(!hit.shield)elementalCastleImpact(this.game,p.kind,p.damage,region);
+            this.game.audioManager.playCastleHit();}
           this.game.vfx?.burst(at,hit.shield?0x56e4ff:p.type.color,8,.55);
           break;
         }

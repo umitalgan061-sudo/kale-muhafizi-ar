@@ -531,8 +531,10 @@ export class KaleMuhafiziAR {
     this.defense.defend(this,dt);
     this.projectiles.update(dt);
     if (this.gameState !== 'playing') return;
+    this.castle.elemental.tick(dt,(damage,region)=>this.damageCastle(damage,region));
+    if (this.gameState !== 'playing') return;
     this.gameEngine.update(dt);
-    this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge));
+    this.handPower = Math.min(100, this.handPower + dt * (this.shield ? 2 : this.defense.recharge) * this.castle.elemental.rechargeFactor);
     this.uiManager.updateHandPower(this.handPower, 100);
     this.vfx.update(dt);
     this.castle.update(dt);
@@ -570,6 +572,7 @@ export class KaleMuhafiziAR {
   finish(won) {
     this.gameState = won ? 'victory' : 'gameOver';
     this.projectiles.reset();
+    this.castle.elemental.clear();
     this.inputManager.reset();
     this.handTracker.stopTracking();
     if (!won) this.audioManager.playGameOver();

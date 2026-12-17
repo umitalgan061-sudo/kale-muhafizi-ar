@@ -6,3 +6,5 @@ Next mandatory: verified local PBR textures, compatible realistic character asse
 New candidate: original PNG albedo/normal/roughness maps and bounded Rapier rubble. Still needed: licensed photographic PBR and improved character assets, intact-wall colliders/pathfinding, AR/native device validation, elemental/defense/campaign systems. Verify CI and Render before marking release.
 
 Next candidate adds optional plane-detection footprint and anchor displacement guard. No device validation, persistent anchors or native AR claim. Continue physical colliders, actual external assets and game depth after quality gates.
+
+Elemental/tower candidate: verify CI, preserve existing gameplay. Remaining: full unique roster abilities and seven boss encounter effects, physical wall colliders, externally verified assets, campaign/persistence, ARCore/ARKit and phone performance. No paid services.

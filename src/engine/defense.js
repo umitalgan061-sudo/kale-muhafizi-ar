@@ -3,12 +3,15 @@ export const upgrades = {
   force: ['Fırtına', 'Şok dalgasına 30 hasar ekler.'],
   energy: ['Can kaynağı', 'Enerji yenilenmesini saniyede 3 artırır.'],
   archery: ['Okçu kulesi', 'Yakındaki düşmanlara otomatik ok atar.'],
+  fireTower:['Alev kulesi','Yakındaki düşmana alev mermisi ve yanma hasarı.'],
+  iceTower:['Buz kulesi','Düşmanları yavaşlatan buz mermileri.'],
 };
 
 export class Defense {
   constructor() {
-    this.levels = { armor: 0, force: 0, energy: 0, archery: 0 };
+    this.levels = { armor: 0, force: 0, energy: 0, archery: 0, fireTower:0,iceTower:0 };
     this.towerCooldown = 0;
+    this.elementCooldown={fireTower:0,iceTower:0};
     this.cooldown = 0;
     this.barrier = 0;
   }
@@ -31,15 +34,19 @@ export class Defense {
     this.barrier = Math.max(0, this.barrier - dt);
   }
   defend(game,dt) {
-    if(game.gameState!=='playing'||!this.levels.archery||!game.projectiles)return;
+    if(game.gameState!=='playing'||!game.projectiles||!['archery','fireTower','iceTower'].some(k=>this.levels[k]))return;
     this.towerCooldown=Math.max(0,this.towerCooldown-dt);
-    if(this.towerCooldown>0)return;
+    for(const id of Object.keys(this.elementCooldown))this.elementCooldown[id]=Math.max(0,this.elementCooldown[id]-dt);
     const target=game.enemyManager.enemies.filter(e=>!e.isDead&&['walking','attacking'].includes(e.state)&&Math.hypot(e.position.x,e.position.z)<.61)
       .sort((a,b)=>a.position.lengthSq()-b.position.lengthSq())[0];
     if(!target)return;
     const point=target.position.clone();point.y+=target.radius??.07;
-    if(game.projectiles.launch('arrow',{x:target.position.x<0?-.18:.18,y:.18,z:.02},12+4*this.levels.archery,point)){
+    if(this.levels.archery&&this.towerCooldown===0&&game.projectiles.launch('arrow',{x:target.position.x<0?-.18:.18,y:.18,z:.02},12+4*this.levels.archery,point)){
       this.towerCooldown=Math.max(.85,2.2-.25*this.levels.archery);
+    }
+    for(const [id,kind,x,damage] of [['fireTower','fire',-.21,8],['iceTower','ice',.21,6]]){
+      const level=this.levels[id];if(!level||this.elementCooldown[id]>0)continue;
+      if(game.projectiles.launch(kind,{x,y:.05,z:-.045},damage+3*level,point))this.elementCooldown[id]=Math.max(1.4,3.1-.25*level);
     }
   }
   cast(game) {
