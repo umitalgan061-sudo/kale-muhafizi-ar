@@ -65,6 +65,7 @@ export class ARDiagnostics extends TrackingMetrics {
     this.panel.textContent = [
       (g.mode==='xr'?'WebXR · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
       'WebXR: ' + this.xr,
+      ...(g.mode==='xr'?['Düzlem: '+g.xrWorld.planeStatus+' · Anchor sapması: '+n(g.xrWorld.anchorShift==null?null:g.xrWorld.anchorShift*100,1)+' cm · '+n(g.xrWorld.anchorAngle,1)+'°']:[]),
       'RAF: ' + n(this.frameMs ? 1000 / this.frameMs : null, 0) + ' FPS · ' + n(this.frameMs) + ' ms',
       'Kamera: ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '—'),
       'Referans: ' + n(this.features,0) + ' nokta',
