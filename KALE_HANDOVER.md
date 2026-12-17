@@ -16,3 +16,5 @@ Automatic surface proposal candidate: geometric Canny contour, user confirmation
 Metric WebXR corner candidate: verify CI/Render; test on physical supported Android devices. Native ARKit/ARCore, depth and persistent spatial maps remain unimplemented. See official WebXR hit-test spec https://www.w3.org/TR/webxr-hit-test/ and Apple/Google SDK documentation.
 
 Continuous planar refinement candidate: verify CI/Render. Native builds, cross-session relocalization, depth/occlusion and real hardware measurements remain outstanding. New design, device test and release documents track exact limits.
+
+PR #20 d7d964e verified live and post-merge CI successful. Next candidate supports rigid XR reset transforms, not unknown resets. Native apps and physical tests remain open.

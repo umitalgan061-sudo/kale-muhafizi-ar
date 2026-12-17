@@ -1,3 +1,4 @@
+import { gameSpatialState } from './SpatialState.js';
 // Local, bounded telemetry. Residual is a fit error in the worker image,
 // not absolute world-space error. A support fraction is not a probability.
 export class TrackingMetrics {
@@ -65,6 +66,7 @@ export class ARDiagnostics extends TrackingMetrics {
     this.panel.textContent = [
       (g.mode==='xr'?'WebXR · '+g.xrWorld.status:'OpenCV') + ' · ' + g.gameState,
       'WebXR: ' + this.xr,
+      'Spatial: '+gameSpatialState(g).status+' · '+(gameSpatialState(g).metric?'metrik XR':'metrik ölçüm yok'),
       ...(g.mode==='camera'?['Yüzey eşleşmesi: '+(g.tableLock?.mapTracked?'doğrulandı':'bekliyor')+' · Görüntüleme: '+(g.tableLock?.projectionValid?'uygun':'bekliyor')]:[]),
       ...(g.mode==='xr'?['Düzlem: '+g.xrWorld.planeStatus+' · Dünya: '+(g.xrWorld.worldReady?'izleniyor':'bekliyor')+' · Kale: '+(g.xrWorld.castleVisible?'kadrajda':'dışarıda')+' · Anchor sapması: '+n(g.xrWorld.anchorShift==null?null:g.xrWorld.anchorShift*100,1)+' cm · '+n(g.xrWorld.anchorAngle,1)+'°']:[]),
       ...(g.mode==='xr'&&g.xrWorld.physicalSize?['XR alan: '+n(g.xrWorld.physicalSize.width*100,0)+'×'+n(g.xrWorld.physicalSize.depth*100,0)+' cm']:[]),

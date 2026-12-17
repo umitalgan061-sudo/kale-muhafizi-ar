@@ -68,7 +68,7 @@ export class TableLock {
     this.game?.diagnostics?.resetTracking();
     this.lastTime = -1;
     this.lastSent = this.confirmed = this.streak = 0;
-    this.mapStreak=0;this.mapTracked=false;this.projectionValid=false;
+    this.mapStreak=0;this.mapTracked=false;this.projectionValid=false;this.everTracked=false;
     this.canvas.hidden = true;
     this.canvas.width = 1;
     this.canvas.height = 1;
@@ -213,7 +213,7 @@ export class TableLock {
       return;
     }
     this.confirmed = performance.now();
-    this.mapStreak=(this.mapStreak??0)+1;this.mapTracked=this.mapStreak>=2;
+    this.mapStreak=(this.mapStreak??0)+1;this.mapTracked=this.mapStreak>=2;if(this.mapTracked)this.everTracked=true;
     this.projectionValid=g.surfaceTracker.updatePose(data.points,this.streak>0);
     g.diagnostics?.verified(data,this.confirmed,this.confirmed-this.inFlightAt,this.mapTracked);
     // A verified image match may still be unrenderable (e.g. part of the

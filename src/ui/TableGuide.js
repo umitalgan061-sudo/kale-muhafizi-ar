@@ -1,17 +1,15 @@
 // Clip the arena in table coordinates. This lets the overview show the
 // actual trapezoid in sight, even when all four screen edges cut the board.
-export function visibleArea(m) {
-  let poly = [
-    [-0.75, -0.5],
-    [0.75, -0.5],
-    [0.75, 0.5],
-    [-0.75, 0.5],
-  ];
+export function visibleArea(m,bounds={width:1.5,height:1}) {
+  const w=bounds.width/2,h=bounds.height/2;
+  let poly=[[-w,-h],[w,-h],[w,h],[-w,h]];
   for (const [row, sign] of [
     [0, 1],
     [0, -1],
     [1, 1],
     [1, -1],
+    [2, 1],
+    [2, -1],
   ]) {
     const depth = ([x, z]) =>
       x * (m[3] + sign * m[row]) + z * (m[11] + sign * m[row + 8]) + m[15] + sign * m[row + 12];
@@ -55,7 +53,9 @@ export class TableGuide {
     this.canvas.hidden = !cropped || !this.enabled;
     if (this.canvas.hidden || now - this.lastDraw < 65) return;
     this.lastDraw = now;
-    const poly = visibleArea(trackedCamera.projectionMatrix.elements);
+    const bounds=this.game.surfaceTracker.tableBounds;
+    const poly = visibleArea(trackedCamera.projectionMatrix.elements,bounds);
+    const scale=Math.min(222/bounds.width,148/bounds.height),w=bounds.width*scale/2,h=bounds.height*scale/2;
     const c = this.ctx;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, 240, 166);
@@ -63,12 +63,12 @@ export class TableGuide {
     c.lineWidth = 3;
     c.strokeStyle = '#8bafbc';
     c.fillStyle = '#18344a';
-    c.fillRect(-111, -74, 222, 148);
-    c.strokeRect(-111, -74, 222, 148);
+    c.fillRect(-w,-h,w*2,h*2);
+    c.strokeRect(-w,-h,w*2,h*2);
     c.fillStyle = '#338e86';
     c.strokeStyle = '#a3ffec';
     c.beginPath();
-    for (const [x, z] of poly) c.lineTo(x * 148, z * 148);
+    for (const [x, z] of poly) c.lineTo(x * scale, z * scale);
     c.closePath();
     c.fill();
     c.stroke();
@@ -97,7 +97,7 @@ export class TableGuide {
       if (enemy.isDead) continue;
       const { x, z } = enemy.position;
       c.beginPath();
-      c.arc(x * 148, z * 148, enemy.kind === 'boss' ? 10 : 6, 0, Math.PI * 2);
+      c.arc(x * scale, z * scale, enemy.kind === 'boss' ? 10 : 6, 0, Math.PI * 2);
       c.fillStyle = enemy.kind === 'boss' ? '#ffa8ff' : '#ff7066';
       c.fill();
       c.stroke();

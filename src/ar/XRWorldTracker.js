@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assessPlane, poseDelta, fitCornerArena } from './XRPlacement.js';
+import { resetTransform } from './SpatialState.js';
 
 // Simulation units remain unchanged; the selected arena is 0.75 x 0.50 m.
 // A hit test verifies a horizontal surface, not the identity or full extent
@@ -39,7 +40,7 @@ export class XRWorldTracker {
  async start(root,{corners=false}={}){
   if(this.busy||!this.xr)return false;
   const g=this.game,token=++this.epoch;
-  this.pending=true;this.status='requesting';this.cornerMode=corners;this.corners=[];this.cornerError='';
+  this.pending=true;this.status='requesting';this.cornerMode=corners;this.corners=[];this.cornerError='';this.resetCount=0;
   let session;
   try{
    // DOM overlay is required because the existing HUD, upgrades and touch
@@ -54,7 +55,7 @@ export class XRWorldTracker {
    this.viewer=await session.requestReferenceSpace('viewer');
    this.hitSource=await session.requestHitTestSource({space:this.viewer});
    if(token!==this.epoch)throw Error('XR cancelled');
-   this.reference.addEventListener('reset',this.onReset=()=>{this.invalidated=true;this.ready=false;});
+   this.reference.addEventListener('reset',this.onReset=e=>this.handleReferenceReset(e));
    session.addEventListener('visibilitychange',this.onVisibility=()=>{if(session.visibilityState!=='visible')this.goodFrames=0;});
    this.cameraSnapshot=g.camera.clone();
    g.renderer.xr.enabled=true;
@@ -85,6 +86,19 @@ export class XRWorldTracker {
    if((token===this.epoch||!this.session)&&g.renderer?.xr)g.renderer.xr.enabled=false;
    return false;
   }finally{this.pending=false;}
+ }
+ handleReferenceReset(event){
+  this.ready=this.worldReady=false;this.goodFrames=0;this.streak=0;
+  this.placeRequested=false;this.lastCandidate=null;this.reticle&&(this.reticle.visible=false);
+  if(this.invalidated)return false;
+  const change=resetTransform(event?.transform?.matrix);
+  if(!change){this.invalidated=true;return false;}
+  // Only rebase data from the same live reference space; native anchor
+  // offsets remain in anchor-local coordinates and must never be rebased.
+  for(const key of ['pose','initialPose'])if(this[key])this[key].premultiply(change);
+  for(const corner of this.corners)corner.applyMatrix4(change);
+  this.updateScanMarkers();
+  this.resetCount=(this.resetCount??0)+1;return true;
  }
  requestPlacement(){if(this.status==='placing'&&this.streak>=3)this.placeRequested=true;}
  updateReticle(){
@@ -120,7 +134,7 @@ export class XRWorldTracker {
    const rect=fitCornerArena(next);
    if(!rect){this.cornerError='Dört köşe geçerli bir dikdörtgen oluşturmuyor. Son köşeyi yeniden seç.';return;}
    const measured=assessPlane(frame,this.reference,rect.pose,rect.width/2,rect.depth/2);
-   this.planeStatus=measured==='fits'?'fits':'corners-only';
+   this.planeStatus=measured==='fits'?'fits':measured==='too-small'?'observed-incomplete':'corners-only';
    this.corners=next;this.place(result,matrix,rect);return;
   }
   this.corners=next;this.cornerError='';this.updateScanMarkers();

@@ -1,4 +1,2 @@
 # Release status
-Verified prior releases: #17 60ef1fa, #18 b45e85d, both Render live at verification and full quality workflow successful. #19 2e5230b merged with 76/76 tests and browser checks; verify current Render deployment and post-merge workflow.
-Continuous refinement candidate adds three tests, viewport selection retention and expanded browser regressions. Do not mark live until merge, CI and Render verified.
-Native builds and hardware matrix pending; no paid resources or remote camera processing.
+PR #20 d7d964e: Render live dep-dcht4p942hec73f6l9d0, post-merge workflow 50050560851 successful; 79 tests. Earlier #17–19 superseded. Spatial recovery candidate requires CI and deployment. Native builds and physical validation pending.
