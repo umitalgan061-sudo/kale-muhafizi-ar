@@ -413,6 +413,26 @@ try {
   console.log('Native occlusion synthetic WebGL alpha pixels',pixels);
   assert.ok(pixels.before>100&&pixels.hidden<pixels.before*.2&&pixels.after>=pixels.before*.95,JSON.stringify(pixels));
   assert.deepEqual(shaderErrors,[]);await nativeContext.close();
+  // A GPU without WebGL2 must show a recoverable error, not a false AR session.
+  const noGPU = await browser.newContext();
+  await noGPU.addInitScript(()=>{
+    const original=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(type,...args){
+      if(type==='webgl2')return null;
+      return original.call(this,type,...args);
+    };
+  });
+  const noGPUPage=await noGPU.newPage();
+  await noGPUPage.goto('http://127.0.0.1:4173/');
+  await noGPUPage.waitForFunction(()=>game.gameState==='permission');
+  assert.match(await noGPUPage.locator('#camera-status').textContent(),/WebGL 2/);
+  assert.equal(await noGPUPage.locator('#graphics-retry').isVisible(),true);
+  assert.equal(await noGPUPage.locator('#camera-allow-btn').isDisabled(),true);
+  await noGPUPage.locator('#graphics-retry').click();
+  await noGPUPage.waitForURL('**/?graphics=low');
+  await noGPUPage.waitForFunction(()=>game.gameState==='permission');
+  assert.equal(await noGPUPage.locator('#graphics-retry').isVisible(),true);
+  await noGPU.close();
   assert.deepEqual(failed, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);

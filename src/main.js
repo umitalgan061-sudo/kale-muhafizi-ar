@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createGraphicsRenderer} from './utils/GraphicsStartup.js';
 import { Armory } from './ui/Armory.js';
 import { GameEngine } from './engine/GameEngine.js';
 import { TableGuide } from './ui/TableGuide.js';
@@ -47,7 +48,11 @@ export class KaleMuhafiziAR {
   }
   async init() {
     try {
-      this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      const graphics = createGraphicsRenderer(options => new THREE.WebGLRenderer(options), {
+        lowPower: new URLSearchParams(location.search).get('graphics') === 'low'
+      });
+      this.renderer = graphics.renderer;
+      this.lowPowerGraphics = graphics.lowPower;
       this.renderer.setClearColor(0, 0);
       el('canvas-container').append(this.renderer.domElement);
       this.scene = new THREE.Scene();
@@ -89,12 +94,12 @@ export class KaleMuhafiziAR {
       this.raf = requestAnimationFrame((t) => this.animate(t));
     } catch (error) {
       console.error(error);
-      this.showError('Oyun açılamadı. WebGL 2 destekli güncel bir tarayıcıda tekrar dene.');
+      this.showError(this.renderer ? 'Oyun kaynakları başlatılamadı. Yeniden dene.' : 'WebGL 2 başlatılamadı. Donanım hızlandırmayı kontrol et veya desteklenen güncel bir tarayıcı kullan.');
     }
   }
   sizeCanvas() {
     if (this.mode === 'camera'||(this.mode==='xr'&&this.xrWorld?.native)) {
-      const s = Math.min(1.5, devicePixelRatio, 1440 / Math.max(innerWidth, innerHeight));
+      const s = Math.min(this.lowPowerGraphics?1:1.5, devicePixelRatio, (this.lowPowerGraphics?960:1440) / Math.max(innerWidth, innerHeight));
       this.renderer.setSize(Math.round(innerWidth * s), Math.round(innerHeight * s), false);
       const style = this.renderer.domElement.style;
       style.width = '100%';
@@ -102,7 +107,7 @@ export class KaleMuhafiziAR {
       style.transform = '';
       return;
     }
-    const width = Math.min(1500, Math.max(720, innerWidth * devicePixelRatio * 1.3, innerHeight * 1.2));
+    const width = this.lowPowerGraphics ? Math.min(900, Math.max(480, innerWidth)) : Math.min(1500, Math.max(720, innerWidth * devicePixelRatio * 1.3, innerHeight * 1.2));
     this.renderer.setSize(Math.round(width), Math.round(width / 1.25));
   }
   setupEvents() {
@@ -214,9 +219,10 @@ export class KaleMuhafiziAR {
     );
     this.renderer.domElement.addEventListener(
       'webglcontextlost',
-      () => {
+      (event) => {
+        event.preventDefault();
         this.returnToMenu();
-        this.showError('Grafik bağlantısı kesildi. Sayfayı yenile.');
+        this.showError('Grafik bağlantısı kesildi. Güvenli yeniden deneme için oyun oturumu sonlandırıldı.');
       },
       { signal },
     );
@@ -688,7 +694,8 @@ export class KaleMuhafiziAR {
   showError(message) {
     this.gameState = 'permission';
     el('camera-status').textContent = message;
-    el('camera-allow-btn').disabled = el('practice-btn').disabled = true;
+    for(const id of ['camera-allow-btn','practice-btn','armory-btn','xr-start'])el(id).disabled=true;
+    el('graphics-retry').hidden=false;
   }
   cleanup() {
     this.gameState = 'disposed';
@@ -712,5 +719,8 @@ export class KaleMuhafiziAR {
   }
 }
 
+el('graphics-retry').addEventListener('click',()=>{
+  const url=new URL(location.href);url.searchParams.set('graphics','low');location.replace(url);
+});
 window.game = new KaleMuhafiziAR();
 void window.game.init();
