@@ -7,3 +7,5 @@
 - No physical-device validation, depth/occlusion or guaranteed 360° tracking. During low-confidence tracking the game freezes rather than inventing a pose.
 
 Android candidate uses native camera/pose with a separate transparent WebView compositor; device alignment/latency not validated. No native depth occlusion, hand tracking or persistence. iOS prototype is built for simulator only.
+
+iOS world-map candidate requires physical same-room and wrong-room verification; Android/web do not restore world coordinates across sessions.

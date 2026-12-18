@@ -114,6 +114,8 @@ export class KaleMuhafiziAR {
     bind('xr-mode-toggle',()=>this.xrWorld.toggleCornerMode());
     bind('xr-undo',()=>this.xrWorld.undoCorner());
     bind('xr-exit',()=>this.returnToMenu());
+    bind('xr-profiles',()=>this.xrWorld.manageProfiles?.());
+    bind('xr-save-profile',()=>this.xrWorld.saveProfile?.());
     bind('practice-btn', () => this.practice());
     bind('guide-btn', () => el('guide').showModal());
     for (const id of ['diagnostic-menu', 'diagnostic-pause'])
@@ -232,7 +234,8 @@ export class KaleMuhafiziAR {
     el('xr-message').textContent=message;
     el('xr-place').hidden=this.gameState!=='xr-placing';
     el('xr-place').disabled=!canPlace;
-    const placing=this.gameState==='xr-placing'&&!this.xrWorld.placed;
+    const placing=this.gameState==='xr-placing'&&!this.xrWorld.placed&&!this.xrWorld.restoringMap;
+    el('xr-profiles').hidden=!(placing&&this.xrWorld.platform==='arkit');
     el('xr-place').hidden=!placing;
     el('xr-place').textContent=this.xrWorld.cornerMode?'Köşeyi seç':'Bu noktaya kur';
     el('xr-mode-toggle').hidden=!placing;
@@ -506,6 +509,7 @@ export class KaleMuhafiziAR {
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.audioManager.pauseAll();
+    el('xr-save-profile').hidden=!(this.mode==='xr'&&this.xrWorld.platform==='arkit'&&this.xrWorld.ready);
     for (const id of ['recalibrate-btn', 'pause-practice', 'overview-toggle', 'board-toggle'])
       el(id).hidden = this.mode !== 'camera';
   }

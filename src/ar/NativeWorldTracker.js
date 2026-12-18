@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {fitCornerArena,poseDelta} from './XRPlacement.js';
 import {tablePoint} from './XRWorldTracker.js';
+import {validProfileGeometry} from './SpatialProfiles.js';
 import {rigid,perspective,validPlane,assessNativeSurface,usableFrame} from './NativeFrame.js';
 export function validNativeFrame(p,token,seq,lastTimestamp=-1){
  return p&&p.token===token&&p.version===1&&Number.isSafeInteger(p.seq)&&p.seq>seq&&typeof p.tracking==='boolean'&&
@@ -22,7 +23,7 @@ export class NativeWorldTracker{
   if(this.busy||!await this.supported())return false;
   this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
-  this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
+  this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
   this.markers=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0x8de9ad,size:.025,depthTest:false}));
   this.reticle=new THREE.Mesh(new THREE.RingGeometry(.017,.025,24),new THREE.MeshBasicMaterial({color:0xf0c66b,side:THREE.DoubleSide,depthTest:false}));
@@ -33,11 +34,23 @@ export class NativeWorldTracker{
   if(!this.busy||p?.token!==this.token)return false;
   if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.packet=null;return true;}
   if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;return false;}
-  this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;return true;
+  this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;
+  if(this.platform==='arkit'&&!this.placed&&p.mapState==='relocalizing'){
+   this.restoringMap=true;this.corners=[];this.mark();this.requested=false;this.streak=0;
+  }
+  if(this.platform==='arkit'&&this.restoringMap&&!this.placed&&p.mapState==='restored'&&p.tracking&&p.anchor&&validProfileGeometry(p.profile)){
+   const {width,depth,scale}=p.profile;
+   this.initialPose=new THREE.Matrix4().fromArray(p.anchor);this.physicalSize={width,depth};this.scale=scale;
+   this.bounds={width:width/scale,height:depth/scale};this.game.surfaceTracker.tableBounds={...this.bounds};this.game.physicsWorld.resizeTable();
+   this.placed=true;this.restoringMap=false;this.status='anchor-pending';this.goodFrames=0;this.mark();this.reticle.visible=false;
+  }
+  return true;
  }
- requestPlacement(){if(this.status==='placing'&&this.streak>=3)this.requested=true;}
- toggleCornerMode(){if(this.status!=='placing')return;this.cornerMode=!this.cornerMode;this.corners=[];this.mark();this.requested=false;this.streak=0;}
- undoCorner(){if(this.status!=='placing')return;this.corners.pop();this.mark();this.requested=false;this.streak=0;}
+ saveProfile(){if(this.platform==='arkit'&&this.ready&&this.placed){const {width,depth}=this.physicalSize;this.host.saveProfile?.(this.token,JSON.stringify({version:1,width,depth,scale:this.scale}));}}
+ manageProfiles(){if(this.platform==='arkit'&&this.busy&&!this.placed&&!this.restoringMap)this.host.manageProfiles?.(this.token);}
+ requestPlacement(){if(!this.restoringMap&&this.status==='placing'&&this.streak>=3)this.requested=true;}
+ toggleCornerMode(){if(this.status!=='placing'||this.restoringMap)return;this.cornerMode=!this.cornerMode;this.corners=[];this.mark();this.requested=false;this.streak=0;}
+ undoCorner(){if(this.status!=='placing'||this.restoringMap)return;this.corners.pop();this.mark();this.requested=false;this.streak=0;}
  mark(){if(!this.markers)return;this.markers.geometry.dispose();this.markers.geometry=new THREE.BufferGeometry().setFromPoints(this.corners);this.markers.visible=!this.placed;}
  select(point){
   this.requested=false;this.streak=0;
@@ -72,7 +85,7 @@ export class NativeWorldTracker{
    this.camera.matrixWorldInverse.copy(view);this.camera.projectionMatrix.copy(projection);this.camera.projectionMatrixInverse.copy(projection).invert();
   }
   if(!this.placed){
-   const hit=fresh&&p.hit?new THREE.Vector3(...p.hit):null;
+   const hit=fresh&&!this.restoringMap&&p.hit?new THREE.Vector3(...p.hit):null;
    if(!hit){this.streak=0;this.previousHit=null;this.requested=false;}else if(newFrame){
     if(this.previousHit&&hit.distanceTo(this.previousHit)<.025)this.streak=Math.min(3,this.streak+1);
     else{this.streak=1;this.requested=false;}
@@ -81,7 +94,7 @@ export class NativeWorldTracker{
    this.reticle.visible=!!hit;if(hit)this.reticle.position.copy(hit);
    if(this.requested&&this.streak>=3&&hit&&newFrame)this.select(hit);
    g.xrStatus(this.invalidated?this.message||this.label+' oturumu geçersiz. Menüye dön.':
-    this.placed?'Fiziksel anchor doğrulanıyor…':(this.message?this.message+' ':'')+(this.cornerMode?(this.corners.length+1)+'/4 · '+['Uzak sol','Uzak sağ','Yakın sağ','Yakın sol'][this.corners.length]+' köşeyi hedefle.':'Yatay yüzeyi hedefle.'),this.streak>=3);
+    this.restoringMap?'Kayıtlı ortam yeniden tanınıyor. Önceki masaya dön.':this.placed?'Fiziksel anchor doğrulanıyor…':(this.message?this.message+' ':'')+(this.cornerMode?(this.corners.length+1)+'/4 · '+['Uzak sol','Uzak sağ','Yakın sağ','Yakın sol'][this.corners.length]+' köşeyi hedefle.':'Yatay yüzeyi hedefle.'),this.streak>=3);
    g.scene.visible=!!fresh;g.renderer.render(g.scene,this.camera);return;
   }
   let pose=fresh&&p.anchor?new THREE.Matrix4().fromArray(p.anchor):null;
@@ -116,7 +129,7 @@ export class NativeWorldTracker{
   for(const key of ['reticle','markers']){const mesh=this[key];if(mesh){g.scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();this[key]=null;}}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);
   g.surfaceTracker.tableBounds={width:1.5,height:1};g.physicsWorld.resizeTable();
-  this.busy=this.ready=this.worldReady=this.placed=false;this.status='ended';this.packet=null;this.physicalSize=null;this.requested=false;this.previousHit=null;this.renderedSeq=-1;
+  this.busy=this.ready=this.worldReady=this.placed=false;this.status='ended';this.packet=null;this.physicalSize=null;this.restoringMap=false;this.requested=false;this.previousHit=null;this.renderedSeq=-1;
  }
  async stop(){if(!this.busy)return;const token=this.token;this.release();try{this.host.stop(token);}catch{}}
 }
