@@ -2,10 +2,10 @@ name: iOS ARKit simulator build
 on:
   pull_request:
     branches: [main]
-    paths: ['native/ios/**','src/ar/NativeWorldTracker*','.github/workflows/native-ios.yml']
+    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-ios.yml']
   push:
     branches: [main]
-    paths: ['native/ios/**','src/ar/NativeWorldTracker*','.github/workflows/native-ios.yml']
+    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-ios.yml']
   workflow_dispatch:
 permissions:
   contents: read
