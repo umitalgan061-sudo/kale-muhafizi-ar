@@ -154,6 +154,8 @@ export class KaleMuhafiziAR {
     bind('calibration-back', () => this.returnToMenu());
     bind('recalibrate-btn', () => this.beginCalibration(true));
     bind('pause-btn', () => this.pause());
+    bind('wave-ready', () => this.gameEngine.ready());
+    el('preparation-seconds').addEventListener('change', e => this.gameEngine.setPreparationSeconds(Number(e.target.value)), { signal });
     bind('resume-btn', () => this.resume());
     bind('endless', () => {
       if (this.gameState === 'victory') this.nextWave();
@@ -504,7 +506,7 @@ export class KaleMuhafiziAR {
     this.uiManager.updateCastleHealth(100, 100);
     this.uiManager.updateHandPower(100, 100);
     this.audioManager.resumeAll();
-    this.gameEngine.startWave(1);
+    this.gameEngine.prepareWave(1);
     this.resume(verified);
   }
   pause() {
@@ -544,7 +546,7 @@ export class KaleMuhafiziAR {
   }
   nextWave() {
     this.uiManager.clear();
-    this.gameEngine.startWave(this.currentWave + 1);
+    this.gameEngine.prepareWave(this.currentWave + 1);
     this.resume();
   }
   animate(t) {
@@ -573,6 +575,11 @@ export class KaleMuhafiziAR {
     if(this.gameState!=='playing')return;
     const dt = Math.min(0.06, Math.max(0, (t - this.lastFrame) / 1000));
     this.lastFrame = t;
+    if (this.gameEngine.preparation) {
+      this.gameEngine.update(dt);
+      this.castle.update(dt);
+      return;
+    }
     this.defense.tick(dt);
     this.handTracker.update();
     this.inputManager.update(dt);
@@ -661,6 +668,7 @@ export class KaleMuhafiziAR {
       this.xrStatus('',false);
     }
     this.gameState = 'permission';
+    this.gameEngine.reset();
     this.tableLock.dispose();
     this.inputManager.reset();
     this.handTracker.stopTracking();

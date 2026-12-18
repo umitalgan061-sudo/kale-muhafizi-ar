@@ -34,6 +34,10 @@ export class UIManager {
   updateBest(n) {
     write('best-display', number(n));
   }
+  showPreparation(remaining) {
+    el('wave-preparation').hidden = remaining === null;
+    if (remaining !== null) write('wave-countdown', Math.ceil(remaining) + ' sn');
+  }
   updateWave(n) {
     write('wave-display', n > 5 ? '∞ ' + n : n + '/5');
   }

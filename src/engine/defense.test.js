@@ -62,8 +62,8 @@ test('four upgrade breaks, victory once and an endless sixth wave', () => {
     wins = 0;
   const g = {
     castleHealth: 100,
-    enemyManager: { startWave() {}, isWaveComplete: () => true },
-    uiManager: { updateWave() {}, showWaveComplete() {} },
+    enemyManager: { reset() {}, startWave() {}, isWaveComplete: () => true },
+    uiManager: { updateWave() {}, updateEnemyCount() {}, showWaveComplete() {} },
     audioManager: { playWaveComplete() {} },
     offerUpgrade() {
       choices++;
