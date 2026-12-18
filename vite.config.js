@@ -34,5 +34,5 @@ export default defineConfig({
   base: './',
   plugins: [localHandAssets()],
   build: { target: 'es2022', outDir: 'dist', emptyOutDir: true },
-  server: { host: true },
+  server: { host: '127.0.0.1' },
 });
