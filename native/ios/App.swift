@@ -24,6 +24,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
     private var token = -1, seq = 0
     private var active = false, delivering = false
     private var lastSent: TimeInterval = 0
+    private var lastPlaneSent: TimeInterval = 0
     private var anchorID: UUID?
     private var config: ARWorldTrackingConfiguration?
     override func viewDidLoad() {
@@ -72,7 +73,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         switch action {
         case "start":
             guard !active else { return }
-            token = id; seq = 0; lastSent = 0; anchorID = nil
+            token = id; seq = 0; lastSent = 0; lastPlaneSent = 0; anchorID = nil
             guard ARWorldTrackingConfiguration.isSupported else { fail("Bu cihaz ARKit dünya takibini desteklemiyor."); return }
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
@@ -121,13 +122,22 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         return r
     }
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        guard active, UIApplication.shared.applicationState == .active, !delivering, frame.timestamp-lastSent >= 0.05 else { return }
+        guard active, UIApplication.shared.applicationState == .active, !delivering, frame.timestamp-lastSent >= 0.033 else { return }
         lastSent = frame.timestamp; seq += 1
-        var p: [String:Any] = ["token":token,"seq":seq,"tracking":false]
+        var p: [String:Any] = ["token":token,"seq":seq,"tracking":false,"version":1,"timestamp":frame.timestamp*1000,"viewport":[ar.bounds.width,ar.bounds.height]]
         if case .normal = frame.camera.trackingState, let orientation = view.window?.windowScene?.interfaceOrientation, orientation != .unknown, ar.bounds.width > 0, ar.bounds.height > 0 {
             p["tracking"] = true
             p["view"] = array(frame.camera.viewMatrix(for: orientation))
             p["projection"] = array(webProjection(frame.camera.projectionMatrix(for: orientation, viewportSize: ar.bounds.size, zNear: 0.01, zFar: 30), near: 0.01))
+            if frame.timestamp-lastPlaneSent >= 0.3 {
+                let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter {$0.alignment == .horizontal}.prefix(16)
+                p["planes"] = planes.compactMap { plane -> [String:Any]? in
+                    let vertices = plane.geometry.boundaryVertices
+                    guard vertices.count >= 3, vertices.count <= 128, plane.transform.columns.1.y > 0.97 else { return nil }
+                    return ["id":plane.identifier.uuidString,"pose":array(plane.transform),"poly":vertices.map{[$0.x,$0.z]}]
+                }
+                lastPlaneSent = frame.timestamp
+            }
             if let id = anchorID {
                 if let a = frame.anchors.first(where: {$0.identifier == id}) { p["anchor"] = array(a.transform) }
             } else if let hit = ar.raycast(from: CGPoint(x: ar.bounds.midX,y: ar.bounds.midY), allowing: .existingPlaneGeometry, alignment: .horizontal).first {

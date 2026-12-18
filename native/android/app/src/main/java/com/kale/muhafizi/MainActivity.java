@@ -28,7 +28,7 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
  private Anchor anchor;
  private boolean running,requested,installAsked,foreground;
  private volatile int token=-1;
- private long seq=0,lastDelivery=0;
+ private long seq=0,lastDelivery=0,lastTimestamp=0,lastPlaneDelivery=0;
  private int texture,program,width=1,height=1;
  private FloatBuffer vertices,uv;
  private static final float[] QUAD={-1,-1,1,-1,-1,1,1,1};
@@ -56,12 +56,13 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
  }
  private boolean local(Uri u){return "https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())&&u.getPath()!=null&&u.getPath().startsWith("/assets/");}
  private class Bridge {
-  @JavascriptInterface public void start(int id){runOnUiThread(()->{if(requested||session!=null)return;token=id;requested=true;installAsked=false;seq=0;lastDelivery=0;openSession();});}
+  @JavascriptInterface public void start(int id){runOnUiThread(()->{if(requested||session!=null)return;token=id;requested=true;installAsked=false;seq=0;lastDelivery=0;lastTimestamp=0;lastPlaneDelivery=0;openSession();});}
   @JavascriptInterface public void stop(int id){runOnUiThread(()->{if(token==id)closeSession();});}
   @JavascriptInterface public void anchor(int id,String json){
    if(id!=token||json==null||json.length()>300)return;
    try{JSONArray a=new JSONArray(json);if(a.length()!=7)return;
     float[] t=new float[3],q=new float[4];for(int i=0;i<7;i++){float v=(float)a.getDouble(i);if(!Float.isFinite(v))return;if(i<3)t[i]=v;else q[i-3]=v;}
+    float norm=0;for(float v:q)norm+=v*v;if(Math.abs(norm-1)>.01)return;
     gl.queueEvent(()->{synchronized(lock){if(id!=token||session==null||!running)return;try{if(anchor!=null)anchor.detach();anchor=session.createAnchor(new Pose(t,q));}catch(Exception e){error(id,"ARCore anchor oluşturulamadı.");}}});
    }catch(Exception ignored){}
   }
@@ -117,11 +118,16 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
    try{
     session.setCameraTextureName(texture);session.setDisplayGeometry(getWindowManager().getDefaultDisplay().getRotation(),width,height);
     Frame f=session.update();if(f.getTimestamp()!=0)drawCamera(f);
-    long now=android.os.SystemClock.uptimeMillis();if(now-lastDelivery<50||!delivering.compareAndSet(false,true))return;lastDelivery=now;
-    JSONObject p=new JSONObject();int id=token;p.put("token",id);p.put("seq",++seq);
+    long now=android.os.SystemClock.uptimeMillis();if(f.getTimestamp()<=lastTimestamp||now-lastDelivery<33||!delivering.compareAndSet(false,true))return;lastDelivery=now;lastTimestamp=f.getTimestamp();
+    JSONObject p=new JSONObject();int id=token;p.put("token",id);p.put("seq",++seq);p.put("version",1);p.put("timestamp",f.getTimestamp()/1000000.0);p.put("viewport",new JSONArray().put(width).put(height));
     Camera cam=f.getCamera();boolean tracked=cam.getTrackingState()==TrackingState.TRACKING;p.put("tracking",tracked);
     if(tracked){
      float[] view=new float[16],proj=new float[16];cam.getViewMatrix(view,0);cam.getProjectionMatrix(proj,0,.01f,30f);p.put("view",arr(view));p.put("projection",arr(proj));
+     if(now-lastPlaneDelivery>=300){JSONArray planes=new JSONArray();for(Plane plane:session.getAllTrackables(Plane.class)){
+      if(planes.length()>=16)break;if(plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||plane.getTrackingState()!=TrackingState.TRACKING||plane.getSubsumedBy()!=null)continue;
+      FloatBuffer polygon=plane.getPolygon();int n=polygon.remaining()/2;if(n<3||n>128)continue;JSONArray poly=new JSONArray();while(polygon.remaining()>=2)poly.put(new JSONArray().put((double)polygon.get()).put((double)polygon.get()));
+      float[] pm=new float[16];plane.getCenterPose().toMatrix(pm,0);planes.put(new JSONObject().put("id",Integer.toHexString(plane.hashCode())).put("pose",arr(pm)).put("poly",poly));
+     }p.put("planes",planes);lastPlaneDelivery=now;}
      if(anchor==null)for(HitResult hit:f.hitTest(width*.5f,height*.5f)){
       Trackable tr=hit.getTrackable();if(tr instanceof Plane){Plane plane=(Plane)tr;if(plane.getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&plane.getTrackingState()==TrackingState.TRACKING&&plane.isPoseInPolygon(hit.getHitPose())){p.put("hit",arr(hit.getHitPose().getTranslation()));break;}}
      }

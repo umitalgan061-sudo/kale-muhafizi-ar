@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import {fitCornerArena,poseDelta} from './XRPlacement.js';
 import {tablePoint} from './XRWorldTracker.js';
-const finiteMatrix=m=>Array.isArray(m)&&m.length===16&&m.every(Number.isFinite);
-export function validNativeFrame(p,token,seq){
- return p&&p.token===token&&Number.isSafeInteger(p.seq)&&p.seq>seq&&typeof p.tracking==='boolean'&&
- (!p.tracking||(finiteMatrix(p.view)&&finiteMatrix(p.projection)))&&
- (p.hit==null||(Array.isArray(p.hit)&&p.hit.length===3&&p.hit.every(Number.isFinite)))&&
- (p.anchor==null||finiteMatrix(p.anchor));
+import {rigid,perspective,validPlane,assessNativeSurface,usableFrame} from './NativeFrame.js';
+export function validNativeFrame(p,token,seq,lastTimestamp=-1){
+ return p&&p.token===token&&p.version===1&&Number.isSafeInteger(p.seq)&&p.seq>seq&&typeof p.tracking==='boolean'&&
+ Number.isFinite(p.timestamp)&&p.timestamp>lastTimestamp&&Array.isArray(p.viewport)&&p.viewport.length===2&&p.viewport.every(v=>Number.isFinite(v)&&v>0&&v<=16384)&&
+ (!p.tracking||(rigid(p.view)&&perspective(p.projection)))&&
+ (p.hit==null||(Array.isArray(p.hit)&&p.hit.length===3&&p.hit.every(v=>Number.isFinite(v)&&Math.abs(v)<100)))&&
+ (p.anchor==null||rigid(p.anchor,true))&&(p.planes==null||(Array.isArray(p.planes)&&p.planes.length<=16&&p.planes.every(validPlane)));
 }
 // The host is a locally bundled Android app. No invented XRSession: frames,
 // camera background, plane hits and anchors come from the ARCore Session.
@@ -19,7 +20,7 @@ export class NativeWorldTracker{
  async supported(){return typeof this.host?.start==='function';}
  async start(){
   if(this.busy||!await this.supported())return false;
-  this.busy=true;this.token++;this.seq=-1;this.packet=null;this.received=-Infinity;this.goodFrames=0;this.streak=0;
+  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
   this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
@@ -31,8 +32,8 @@ export class NativeWorldTracker{
  receive(p,now=performance.now()){
   if(!this.busy||p?.token!==this.token)return false;
   if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.packet=null;return true;}
-  if(!validNativeFrame(p,this.token,this.seq))return false;
-  this.packet=p;this.seq=p.seq;this.received=now;return true;
+  if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;return false;}
+  this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;return true;
  }
  requestPlacement(){if(this.status==='placing'&&this.streak>=3)this.requested=true;}
  toggleCornerMode(){if(this.status!=='placing')return;this.cornerMode=!this.cornerMode;this.corners=[];this.mark();this.requested=false;this.streak=0;}
@@ -51,7 +52,9 @@ export class NativeWorldTracker{
    // Native quick placement uses a horizontal hit; no claim of full coverage.
    rect={pose:new THREE.Matrix4().makeTranslation(point.x,point.y,point.z),width:.75,depth:.5,scale:.5,bounds:{width:1.5,height:1}};
   }
-  this.placed=true;this.status='anchor-pending';this.planeStatus='corners-only';this.physicalSize={width:rect.width,depth:rect.depth};
+  const evidence=assessNativeSurface(this.planes,rect.pose,rect.width,rect.depth);
+  if(evidence==='observed-incomplete'){this.message='Algılanan düzlem seçilen alanı kapsamıyor. Yüzeyi daha fazla tara.';if(this.cornerMode)this.corners.pop();this.mark();return;}
+  this.placed=true;this.status='anchor-pending';this.planeStatus=evidence==='fits'?'fits':'corners-only';this.physicalSize={width:rect.width,depth:rect.depth};
   this.bounds=rect.bounds;this.scale=rect.scale;this.initialPose=rect.pose.clone();this.reticle.visible=false;this.mark();
   this.game.surfaceTracker.tableBounds={...rect.bounds};this.game.physicsWorld.resizeTable();
   const pos=new THREE.Vector3().setFromMatrixPosition(rect.pose),q=new THREE.Quaternion().setFromRotationMatrix(rect.pose);
@@ -59,9 +62,9 @@ export class NativeWorldTracker{
   catch{this.invalidated=true;this.message=this.label+' anchor oluşturulamadı.';}
  }
  tick(t){
-  const g=this.game,p=this.packet,fresh=this.busy&&!this.invalidated&&p?.tracking&&t-this.received<450;
+  const g=this.game,p=this.packet,fresh=this.busy&&!this.invalidated&&usableFrame(p,this.received,t,[innerWidth,innerHeight]);
   const newFrame=fresh&&this.renderedSeq!==p.seq;
-  if(newFrame)this.renderedSeq=p.seq;
+  if(newFrame){this.renderedSeq=p.seq;this.frameAges.push(t-this.received);if(this.frameAges.length>120)this.frameAges.shift();}
   if(fresh){
    const view=new THREE.Matrix4().fromArray(p.view),projection=new THREE.Matrix4().fromArray(p.projection);
    this.viewProjection=projection.clone().multiply(view);
@@ -79,7 +82,7 @@ export class NativeWorldTracker{
    if(this.requested&&this.streak>=3&&hit&&newFrame)this.select(hit);
    g.xrStatus(this.invalidated?this.message||this.label+' oturumu geçersiz. Menüye dön.':
     this.placed?'Fiziksel anchor doğrulanıyor…':(this.message?this.message+' ':'')+(this.cornerMode?(this.corners.length+1)+'/4 · '+['Uzak sol','Uzak sağ','Yakın sağ','Yakın sol'][this.corners.length]+' köşeyi hedefle.':'Yatay yüzeyi hedefle.'),this.streak>=3);
-   g.scene.visible=true;g.renderer.render(g.scene,this.camera);return;
+   g.scene.visible=!!fresh;g.renderer.render(g.scene,this.camera);return;
   }
   let pose=fresh&&p.anchor?new THREE.Matrix4().fromArray(p.anchor):null;
   const delta=pose?poseDelta(this.initialPose,pose):null;
@@ -89,6 +92,7 @@ export class NativeWorldTracker{
   if(pose){if(newFrame)this.goodFrames=Math.min(2,this.goodFrames+1);this.status='anchor';this.arena.copy(pose).scale(new THREE.Vector3(this.scale,this.scale,this.scale));}
   else this.goodFrames=0;
   this.worldReady=this.goodFrames>=2;
+  if(pose&&p.planes)this.planeStatus=assessNativeSurface(p.planes,pose,this.physicalSize.width,this.physicalSize.depth);
   this.castleVisible=false;
   if(this.worldReady){
    const clip=new THREE.Vector3(0,.14,0).applyMatrix4(this.arena).applyMatrix4(this.viewProjection);

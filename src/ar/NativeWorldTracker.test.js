@@ -2,20 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {NativeWorldTracker,validNativeFrame} from './NativeWorldTracker.js';
-const m=new THREE.Matrix4().identity().toArray();
+const m=new THREE.Matrix4().identity().toArray(),projection=new THREE.PerspectiveCamera(60,1,.01,30).projectionMatrix.toArray();
+const packet={version:1,timestamp:100,viewport:[800,600]};
 test('native frame contract rejects stale, wrong-session or malformed pose packets',()=>{
- const p={token:2,seq:4,tracking:true,view:m,projection:m,hit:[1,0,2],anchor:m};
+ const p={...packet,token:2,seq:4,tracking:true,view:m,projection,hit:[1,0,2],anchor:m};
  assert.equal(validNativeFrame(p,2,3),true);
  assert.equal(validNativeFrame(p,2,4),false);
  assert.equal(validNativeFrame(p,1,3),false);
  assert.equal(validNativeFrame({...p,projection:[NaN]},2,3),false);
- assert.equal(validNativeFrame({token:2,seq:5,tracking:false},2,4),true);
+ assert.equal(validNativeFrame({...packet,token:2,seq:5,tracking:false},2,4),true);
 });
 test('native adapter accepts only active session and invalidates native error',()=>{
  const t=new NativeWorldTracker({},{});t.busy=true;t.token=2;t.seq=0;
- assert.equal(t.receive({token:1,seq:2,tracking:false},100),false);
- assert.equal(t.receive({token:2,seq:1,tracking:false},100),true);
- assert.equal(t.receive({token:2,seq:1,tracking:false},110),false);
+ assert.equal(t.receive({...packet,token:1,seq:2,tracking:false},100),false);
+ assert.equal(t.receive({...packet,token:2,seq:1,tracking:false},100),true);
+ assert.equal(t.receive({...packet,token:2,seq:1,tracking:false},110),false);
  t.receive({token:2,error:'camera unavailable'});assert.equal(t.invalidated,true);assert.equal(t.packet,null);
 });
 test('four native horizontal points use actual game bounds and native anchor command',()=>{
