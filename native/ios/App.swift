@@ -27,6 +27,16 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
     private var lastPlaneSent: TimeInterval = 0
     private var anchorID: UUID?
     private var config: ARWorldTrackingConfiguration?
+    private var pendingProfile: Profile?; private var restoreFrames = 0; private var restoreStart: TimeInterval = 0; private var restoreVerified = false
+    private var profilesBusy = false
+    private struct Geometry: Codable {
+        let version: Int; let width: Double; let depth: Double; let scale: Double
+        var valid: Bool { version == 1 && width.isFinite && depth.isFinite && scale.isFinite && width >= 0.28 && width <= 3.1 && depth >= 0.25 && depth <= 3.1 && width/depth >= 0.55 && width/depth <= 3 && width*depth <= 6 && abs(scale-sqrt(width*depth/1.5)) < 0.001 }
+        var packet: [String:Any] { ["version":version,"width":width,"depth":depth,"scale":scale] }
+    }
+    private struct Profile: Codable { let id: UUID; var name: String; let anchor: UUID; let geometry: Geometry; let map: Data }
+    private let maxMapBytes = 20*1024*1024
+    private let maxProfiles = 8
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -40,7 +50,9 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         window.KaleNative={platform:'arkit',
           start:t=>window.webkit.messageHandlers.kale.postMessage({action:'start',token:t}),
           stop:t=>window.webkit.messageHandlers.kale.postMessage({action:'stop',token:t}),
-          anchor:(t,p)=>window.webkit.messageHandlers.kale.postMessage({action:'anchor',token:t,pose:p})};
+          anchor:(t,p)=>window.webkit.messageHandlers.kale.postMessage({action:'anchor',token:t,pose:p}),
+          saveProfile:(t,p)=>window.webkit.messageHandlers.kale.postMessage({action:'saveProfile',token:t,geometry:p}),
+          manageProfiles:t=>window.webkit.messageHandlers.kale.postMessage({action:'manageProfiles',token:t})};
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: view.bounds, configuration: c)
         web.autoresizingMask = [.flexibleWidth,.flexibleHeight]
@@ -73,7 +85,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         switch action {
         case "start":
             guard !active else { return }
-            token = id; seq = 0; lastSent = 0; lastPlaneSent = 0; anchorID = nil
+            token = id; seq = 0; lastSent = 0; lastPlaneSent = 0; anchorID = nil; pendingProfile = nil; restoreFrames = 0
             guard ARWorldTrackingConfiguration.isSupported else { fail("Bu cihaz ARKit dünya takibini desteklemiyor."); return }
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
@@ -87,7 +99,14 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
             }
         case "stop":
             guard id == token else { return }
-            active = false; token = -1; anchorID = nil; config = nil; ar.session.pause()
+            active = false; token = -1; anchorID = nil; config = nil; pendingProfile = nil; restoreFrames = 0; ar.session.pause()
+        case "saveProfile":
+            guard id == token, active, let raw = p["geometry"] as? String, raw.utf8.count < 300,
+                  let data = raw.data(using:.utf8), let geometry = try? JSONDecoder().decode(Geometry.self,from:data), geometry.valid else { return }
+            saveProfile(geometry)
+        case "manageProfiles":
+            guard id == token, active, anchorID == nil, pendingProfile == nil else { return }
+            showProfiles()
         case "anchor":
             guard active, id == token, let str = p["pose"] as? String, str.utf8.count < 300,
                   let data = str.data(using: .utf8), let values = try? JSONDecoder().decode([Float].self, from: data),
@@ -100,6 +119,103 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
             let a = ARAnchor(name: "kale-arena", transform: matrix); anchorID = a.identifier; ar.session.add(anchor: a)
         default: break
         }
+    }
+    private func profileDirectory() throws -> URL {
+        let root = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        var dir = root.appendingPathComponent("KaleWorldMaps",isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        var values = URLResourceValues(); values.isExcludedFromBackup = true; try dir.setResourceValues(values)
+        return dir
+    }
+    private func profileURL(_ id: UUID) throws -> URL { try profileDirectory().appendingPathComponent(id.uuidString+".map") }
+    private func readProfile(_ url: URL) -> Profile? {
+        guard let size = try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size <= maxMapBytes+65536,
+              let data = try? Data(contentsOf:url), let p = try? PropertyListDecoder().decode(Profile.self,from:data),
+              p.geometry.valid, p.map.count <= maxMapBytes, p.name.count <= 60,
+              url.deletingPathExtension().lastPathComponent == p.id.uuidString else { return nil }
+        return p
+    }
+    private func listProfiles() -> [Profile] {
+        guard let dir = try? profileDirectory(), let urls = try? FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:[.fileSizeKey]) else { return [] }
+        return urls.filter{$0.pathExtension=="map"}.prefix(maxProfiles).compactMap{readProfile($0)}
+    }
+    private func writeProfile(_ p: Profile) throws {
+        let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+        let data = try encoder.encode(p)
+        guard data.count <= maxMapBytes+65536 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try data.write(to:profileURL(p.id),options:[.atomic,.completeFileProtection])
+    }
+    private func notice(_ text: String) {
+        guard presentedViewController == nil else { return }
+        let a = UIAlertController(title:"Masa hafızası",message:text,preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"Tamam",style:.cancel)); present(a,animated:true)
+    }
+    private func askName(_ title: String, initial: String = "", completion: @escaping (String)->Void) {
+        guard presentedViewController == nil else { return }
+        let a = UIAlertController(title:title,message:"Mekânsal harita yalnızca bu cihazda saklanır.",preferredStyle:.alert)
+        a.addTextField{$0.text = initial; $0.placeholder = "Masa adı"}
+        a.addAction(UIAlertAction(title:"İptal",style:.cancel))
+        a.addAction(UIAlertAction(title:"Kaydet",style:.default){_ in
+            let name = String((a.textFields?.first?.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).prefix(60))
+            if !name.isEmpty { completion(name) }
+        })
+        present(a,animated:true)
+    }
+    private func saveProfile(_ geometry: Geometry) {
+        guard !profilesBusy, let id = anchorID, let frame = ar.session.currentFrame,
+              case .normal = frame.camera.trackingState, frame.worldMappingStatus == .mapped else {
+            notice("Önce masayı daha fazla tara; dünya haritası henüz yeterli değil."); return
+        }
+        guard listProfiles().count < maxProfiles else { notice("En fazla 8 masa kaydedilebilir. Önce eski bir kaydı sil."); return }
+        let epoch = token
+        askName("Bu masayı kaydet") { [weak self] name in
+            guard let self = self, self.active, self.token == epoch, !self.profilesBusy else { return }
+            self.profilesBusy = true
+            self.ar.session.getCurrentWorldMap { map,error in
+                DispatchQueue.main.async {
+                    self.profilesBusy = false
+                    guard self.active, self.token == epoch else { return }
+                    do {
+                        guard error == nil, let map = map, map.anchors.contains(where:{$0.identifier == id}) else { throw CocoaError(.fileWriteUnknown) }
+                        let bytes = try NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true)
+                        guard bytes.count <= self.maxMapBytes else { throw CocoaError(.fileWriteOutOfSpace) }
+                        try self.writeProfile(Profile(id:UUID(),name:name,anchor:id,geometry:geometry,map:bytes))
+                        self.notice("Masa kaydedildi.")
+                    } catch { self.notice("Harita kaydedilemedi. Yüzeyi yeniden tara.") }
+                }
+            }
+        }
+    }
+    private func showProfiles() {
+        guard presentedViewController == nil else { return }
+        let profiles = listProfiles(), a = UIAlertController(title:"Kayıtlı masalar",message:profiles.isEmpty ? "Henüz kayıt yok. Oyunu duraklatıp masayı kaydedebilirsin." : "Bir profil seç.",preferredStyle:.alert)
+        for p in profiles { a.addAction(UIAlertAction(title:p.name,style:.default){[weak self] _ in self?.profileActions(p)}) }
+        a.addAction(UIAlertAction(title:"Kapat",style:.cancel)); present(a,animated:true)
+    }
+    private func profileActions(_ p: Profile) {
+        let a = UIAlertController(title:p.name,message:"Kayıtlı ortamı yeniden tanı veya profili yönet.",preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"Bu masayı yükle",style:.default){[weak self] _ in self?.loadProfile(p)})
+        a.addAction(UIAlertAction(title:"Yeniden adlandır",style:.default){[weak self] _ in self?.askName("Masa adı",initial:p.name){name in
+            guard let self = self else { return }; var renamed=p; renamed.name=name
+            do { try self.writeProfile(renamed); self.notice("Masa adı güncellendi.") } catch { self.notice("Kayıt güncellenemedi.") }
+        }})
+        a.addAction(UIAlertAction(title:"Sil",style:.destructive){[weak self] _ in
+            guard let self = self else { return }; let confirm = UIAlertController(title:"Bu masa kaydı silinsin mi?",message:p.name,preferredStyle:.alert)
+            confirm.addAction(UIAlertAction(title:"İptal",style:.cancel))
+            confirm.addAction(UIAlertAction(title:"Sil",style:.destructive){_ in do { try FileManager.default.removeItem(at:self.profileURL(p.id)); self.notice("Kayıt silindi.") } catch { self.notice("Kayıt silinemedi.") }})
+            self.present(confirm,animated:true)
+        })
+        a.addAction(UIAlertAction(title:"İptal",style:.cancel)); present(a,animated:true)
+    }
+    private func loadProfile(_ p: Profile) {
+        guard active, anchorID == nil, p.geometry.valid, p.map.count <= maxMapBytes else { return }
+        do {
+            guard let map = try NSKeyedUnarchiver.unarchivedObject(ofClass:ARWorldMap.self,from:p.map),
+                  map.anchors.contains(where:{$0.identifier == p.anchor && $0.name=="kale-arena"}) else { throw CocoaError(.fileReadCorruptFile) }
+            let c = ARWorldTrackingConfiguration(); c.planeDetection = [.horizontal]; c.worldAlignment = .gravity; c.initialWorldMap = map
+            pendingProfile=p; restoreFrames=0; restoreVerified=false; restoreStart=ProcessInfo.processInfo.systemUptime; anchorID=p.anchor; config=c
+            ar.session.run(c,options:[.resetTracking,.removeExistingAnchors])
+        } catch { notice("Kayıt bozuk veya uyumsuz. Yeni bir masa tara.") }
     }
     @objc private func suspend() { if active { ar.session.pause() } }
     @objc private func resume() { if active, let c = config { ar.session.run(c) } }
@@ -142,6 +258,20 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
                 if let a = frame.anchors.first(where: {$0.identifier == id}) { p["anchor"] = array(a.transform) }
             } else if let hit = ar.raycast(from: CGPoint(x: ar.bounds.midX,y: ar.bounds.midY), allowing: .existingPlaneGeometry, alignment: .horizontal).first {
                 let t = hit.worldTransform.columns.3; p["hit"] = [t.x,t.y,t.z]
+            }
+        }
+        if let profile = pendingProfile {
+            if !restoreVerified && ProcessInfo.processInfo.systemUptime-restoreStart > 45 { pendingProfile=nil; fail("Kayıtlı ortam doğrulanamadı. Menüye dönüp yeniden dene."); return }
+            if p["tracking"] as? Bool == true, p["anchor"] != nil, frame.worldMappingStatus == .mapped {
+                restoreFrames += 1
+            } else { restoreFrames = 0 }
+            if restoreFrames >= 5 || restoreVerified {
+                restoreVerified=true
+                p["mapState"]="restored"; p["profile"]=profile.geometry.packet
+                // Keep sending restored metadata until this session ends; JS
+                // accepts it only once after observing the relocalizing state.
+            } else {
+                p["mapState"]="relocalizing"; p["tracking"]=false; p.removeValue(forKey:"anchor"); p.removeValue(forKey:"hit")
             }
         }
         send(p)

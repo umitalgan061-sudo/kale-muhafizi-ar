@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {validProfileGeometry} from './SpatialProfiles.js';
+test('persistent map geometry is versioned, finite and consistent with world scale',()=>{const p={version:1,width:.75,depth:.5,scale:.5};assert.equal(validProfileGeometry(p),true);for(const x of [{...p,version:2},{...p,width:NaN},{...p,depth:0},{...p,scale:2},{...p,width:4}])assert.equal(validProfileGeometry(x),false);});
