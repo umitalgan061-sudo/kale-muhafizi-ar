@@ -2,10 +2,10 @@ name: iOS ARKit simulator build
 on:
   pull_request:
     branches: [main]
-    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-ios.yml']
+    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','scripts/build-info.mjs','.github/workflows/native-ios.yml']
   push:
     branches: [main]
-    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-ios.yml']
+    paths: ['native/ios/**','src/**','public/**','index.html','package*.json','vite.config.*','scripts/build-info.mjs','.github/workflows/native-ios.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,10 +28,16 @@ jobs:
       - run: npm run build
       - run: cp -R dist native/ios/Web
       - run: xcodebuild -project native/ios/KaleMuhafizi.xcodeproj -target KaleMuhafizi -configuration Debug -sdk iphonesimulator SYMROOT="$PWD/native/ios/build" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify bundled game
+        run: node scripts/build-info.mjs verify native/ios/build/Debug-iphonesimulator/KaleMuhafizi.app/Web "$(git rev-parse HEAD)"
       - run: ditto -c -k --keepParent native/ios/build/Debug-iphonesimulator/KaleMuhafizi.app kale-ios-simulator.zip
+      - run: shasum -a 256 kale-ios-simulator.zip > kale-ios-simulator.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: kale-ios-simulator
-          path: kale-ios-simulator.zip
+          name: kale-ios-simulator-${{ github.sha }}
+          path: |
+            kale-ios-simulator.zip
+            kale-ios-simulator.zip.sha256
+            dist/build-info.json
           if-no-files-found: error
           retention-days: 3
