@@ -22,7 +22,7 @@ export class NativeWorldTracker{
  async supported(){return typeof this.host?.start==='function';}
  async start(){
   if(this.busy||!await this.supported())return false;
-  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;this.renderedSeq=-1;this.anchorStableSince=null;this.previousAnchorPose=null;
+  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;this.renderedSeq=-1;this.anchorStableSince=null;this.previousAnchorPose=null;this.anchorWindowPose=null;this.anchorEvidenceTime=null;
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
   this.depthEnabled=false;this.depthSupported=false;this.depth.disable();this.depth.lastSeq=-1;this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
@@ -34,7 +34,7 @@ export class NativeWorldTracker{
  receive(p,now=performance.now()){
   if(!this.busy||p?.token!==this.token)return false;
   if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.packet=null;return true;}
-  if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;return false;}
+  if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;this.anchorWindowPose=null;this.anchorEvidenceTime=null;return false;}
   this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;
   this.depthSupported=p.depthSupported===true;if(p.depth&&!validDepth(p.depth,p.timestamp))delete p.depth;
   if(this.platform==='arkit'&&!this.placed&&p.mapState==='relocalizing'){
@@ -108,13 +108,15 @@ export class NativeWorldTracker{
   if(pose){
    if(newFrame){
     const step=this.previousAnchorPose?poseDelta(this.previousAnchorPose,pose):null;
-    if(!step||step.shift>.02||step.angle>2){this.goodFrames=1;this.anchorStableSince=t;}
+    const windowDelta=this.anchorWindowPose?poseDelta(this.anchorWindowPose,pose):null;
+    if(!step||!windowDelta||step.shift>.02||step.angle>2||windowDelta.shift>.02||windowDelta.angle>2){this.goodFrames=1;this.anchorStableSince=this.received;this.anchorWindowPose=pose.clone();}
     else this.goodFrames=Math.min(5,this.goodFrames+1);
+    this.anchorEvidenceTime=this.received;
     this.previousAnchorPose=pose.clone();
    }
    this.status='anchor';this.arena.copy(pose).scale(new THREE.Vector3(this.scale,this.scale,this.scale));
-  }else{this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;}
-  this.worldReady=this.goodFrames>=5&&this.anchorStableSince!==null&&t-this.anchorStableSince>=120;
+  }else{this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;this.anchorWindowPose=null;this.anchorEvidenceTime=null;}
+  this.worldReady=!!pose&&this.goodFrames>=5&&this.anchorStableSince!==null&&this.anchorEvidenceTime-this.anchorStableSince>=120;
   if(pose&&p.planes)this.planeStatus=assessNativeSurface(p.planes,pose,this.physicalSize.width,this.physicalSize.depth);
   this.castleVisible=false;
   if(this.worldReady){
