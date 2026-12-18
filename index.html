@@ -181,6 +181,10 @@
         <div id="boss-fill"></div>
       </div>
     </div>
+    <div id="wave-preparation" hidden>
+      <span>Hazırlık · <strong id="wave-countdown">15 sn</strong></span>
+      <button id="wave-ready" class="primary">Hazırım</button>
+    </div>
     <div id="game-tools">
       <div>
         <b id="control-mode"></b>
@@ -204,6 +208,11 @@
         <button id="xr-save-profile" hidden>Bu masayı kaydet</button>
         <button id="xr-depth-toggle" hidden aria-pressed="false">Deneysel derinlik kapalı</button>
         <button id="diagnostic-pause" aria-pressed="false">AR tanılama kapalı</button>
+        <label for="preparation-seconds">Sonraki dalgaların hazırlık süresi</label>
+        <select id="preparation-seconds">
+          <option value="5">5 sn</option><option value="10">10 sn</option>
+          <option value="15" selected>15 sn</option><option value="30">30 sn</option><option value="60">60 sn</option>
+        </select>
         <button id="mute-btn">Ses açık</button>
         <button id="game-menu-btn" class="link">Oyunu bitir ve menüye dön</button>
       </section>

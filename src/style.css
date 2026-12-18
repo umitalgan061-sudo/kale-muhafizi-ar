@@ -940,3 +940,15 @@ body.xr-mode #xr-panel:not([hidden])~#hud {pointer-events:none;}
 
 :root.native-ar{background:transparent!important;}
 :root.native-ar body.xr-mode{background:transparent!important;}
+
+/* Preparation uses a compact, non-blocking status above the battle tools. */
+#wave-preparation { display:none; }
+body[data-state='playing'] #wave-preparation:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  position:fixed; z-index:3; left:50%; transform:translateX(-50%);
+  bottom:calc(max(10px, env(safe-area-inset-bottom)) + 82px);
+  width:min(90vw,350px); padding:8px 12px;
+  border:1px solid var(--line); border-radius:12px; background:var(--navy);
+}
+#wave-countdown {font-variant-numeric:tabular-nums;}
+#preparation-seconds { background:#18283e; color:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; }

@@ -90,6 +90,15 @@ try {
   await page.locator('#armory-close').click();
   await page.waitForSelector('#canvas-container canvas', { state: 'attached' });
   await page.locator('#practice-btn').click();
+  await page.waitForFunction(() => game.gameEngine.phase === 'preparation');
+  assert.equal(await page.locator('#wave-preparation').isVisible(), true);
+  assert.equal(await page.evaluate(() => game.enemyManager.spawned), 0);
+  await page.locator('#pause-btn').click();
+  const frozen = await page.evaluate(() => game.gameEngine.preparation.remaining);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => game.gameEngine.preparation.remaining), frozen);
+  await page.locator('#resume-btn').click();
+  await page.locator('#wave-ready').click();
   await page.waitForFunction(
     () => window.game?.gameState === 'playing' && window.game.enemyManager.spawned >= 1,
   );
@@ -183,6 +192,10 @@ try {
   await page.locator('#menu-btn').click();
   await page.waitForFunction(() => window.game.gameState === 'permission');
   await page.locator('#practice-btn').click();
+  await page.waitForFunction(() => game.gameEngine.phase === 'preparation');
+  assert.equal(await page.locator('#wave-preparation').isVisible(), true);
+  assert.equal(await page.evaluate(() => game.enemyManager.spawned), 0);
+  await page.locator('#wave-ready').click();
   await page.waitForFunction(
     () => window.game?.gameState === 'playing' && window.game.enemyManager.spawned >= 1,
   );
@@ -248,6 +261,7 @@ try {
   await page.waitForFunction(
     () => window.game.gameState === 'playing' && window.game.surfaceTracker.isCalibrated,
   );
+  await page.locator('#wave-ready').click();
   await page.waitForFunction(() => window.game.enemyManager.spawned >= 1);
   assert.ok(
     await page.evaluate(() =>

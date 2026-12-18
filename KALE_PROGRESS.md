@@ -81,3 +81,9 @@ Real native ARCore provider, bundled existing game, validated pose packet and me
 
 ## Native iOS ARKit candidate
 Adds native ARKit/RealityKit provider and shared platform-labelled game bridge, Xcode project and simulator CI. Android duplicate-resume guard. Verify CI; physical phones and persistence remain pending.
+
+## R30/R31 candidates — 2026-12-18
+- R30 requires five rendered, distinct accepted native frames spanning at least 120ms of receipt evidence; reset on malformed frames, stale evidence, anchor/tracking loss, session release and backgrounding. Sender timestamp and receipt/render clocks remain separate. Software thresholds are not physical measurements.
+- R31 introduces a 15-second default active-play preparation phase before the first and subsequent waves, selectable 5–60 seconds for future waves, and an early-start button. Preparation freezes while simulation is paused or tracking is lost; existing 2.5-second reward delay and upgrades remain separate.
+- Local unit checks: R30 105, combined candidate 108 passed. Local Vite build successful. Browser smoke requires working Chromium; system Chromium executable unavailable here. Remote CI and actual deployment must be checked independently.
+- Hardware drift, 360° relocalization, real depth, native camera and long-duration FPS still require physical-device evidence.
