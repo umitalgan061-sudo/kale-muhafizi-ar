@@ -2,10 +2,10 @@ name: Android ARCore debug build
 on:
   pull_request:
     branches: [main]
-    paths: ['native/android/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-android.yml']
+    paths: ['native/android/**','src/**','public/**','index.html','package*.json','vite.config.*','scripts/build-info.mjs','.github/workflows/native-android.yml']
   push:
     branches: [main]
-    paths: ['native/android/**','src/**','public/**','index.html','package*.json','vite.config.*','.github/workflows/native-android.yml']
+    paths: ['native/android/**','src/**','public/**','index.html','package*.json','vite.config.*','scripts/build-info.mjs','.github/workflows/native-android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,9 +34,18 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: gradle -p native/android :app:assembleDebug --no-daemon
+      - name: Verify bundled game and APK checksum
+        run: |
+          apk=native/android/app/build/outputs/apk/debug/app-debug.apk
+          unzip -q "$apk" -d "$RUNNER_TEMP/kale-apk"
+          node scripts/build-info.mjs verify "$RUNNER_TEMP/kale-apk/assets" "$(git rev-parse HEAD)"
+          (cd "$(dirname "$apk")" && sha256sum app-debug.apk > app-debug.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: kale-arcore-debug
-          path: native/android/app/build/outputs/apk/debug/app-debug.apk
+          name: kale-arcore-debug-${{ github.sha }}
+          path: |
+            native/android/app/build/outputs/apk/debug/app-debug.apk
+            native/android/app/build/outputs/apk/debug/app-debug.apk.sha256
+            dist/build-info.json
           if-no-files-found: error
           retention-days: 3
