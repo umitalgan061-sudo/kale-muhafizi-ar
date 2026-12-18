@@ -22,7 +22,7 @@ export class NativeWorldTracker{
  async supported(){return typeof this.host?.start==='function';}
  async start(){
   if(this.busy||!await this.supported())return false;
-  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;
+  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;this.renderedSeq=-1;this.anchorStableSince=null;this.previousAnchorPose=null;
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
   this.depthEnabled=false;this.depthSupported=false;this.depth.disable();this.depth.lastSeq=-1;this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
@@ -105,9 +105,16 @@ export class NativeWorldTracker{
   this.anchorShift=delta?.shift??null;this.anchorAngle=delta?.angle??null;
   this.anchorJump=!!delta&&(delta.shift>.08||delta.angle>15);
   if(this.anchorJump)pose=null;
-  if(pose){if(newFrame)this.goodFrames=Math.min(2,this.goodFrames+1);this.status='anchor';this.arena.copy(pose).scale(new THREE.Vector3(this.scale,this.scale,this.scale));}
-  else this.goodFrames=0;
-  this.worldReady=this.goodFrames>=2;
+  if(pose){
+   if(newFrame){
+    const step=this.previousAnchorPose?poseDelta(this.previousAnchorPose,pose):null;
+    if(!step||step.shift>.02||step.angle>2){this.goodFrames=1;this.anchorStableSince=t;}
+    else this.goodFrames=Math.min(5,this.goodFrames+1);
+    this.previousAnchorPose=pose.clone();
+   }
+   this.status='anchor';this.arena.copy(pose).scale(new THREE.Vector3(this.scale,this.scale,this.scale));
+  }else{this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;}
+  this.worldReady=this.goodFrames>=5&&this.anchorStableSince!==null&&t-this.anchorStableSince>=120;
   if(pose&&p.planes)this.planeStatus=assessNativeSurface(p.planes,pose,this.physicalSize.width,this.physicalSize.depth);
   this.castleVisible=false;
   if(this.worldReady){
