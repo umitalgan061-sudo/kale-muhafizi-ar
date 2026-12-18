@@ -377,6 +377,28 @@ try {
   await page.goto('http://127.0.0.1:4173/masa.html');
   console.log('Map maximum reprojection error (pixels)', await page.evaluate(testMap));
   console.log('Wide planar scan (synthetic pixels)',await page.evaluate(testWideScan));
+  // Native bridge mock exercises the real WebGL material shader, not hardware depth.
+  const nativeContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await nativeContext.addInitScript(()=>{window.KaleNative={platform:'arkit',start(){},stop(){},anchor(){},setDepth(){}};});
+  const nativePage=await nativeContext.newPage(),shaderErrors=[];
+  nativePage.on('pageerror',e=>shaderErrors.push(e.message));
+  nativePage.on('console',m=>{if(m.type()==='error'&&/shader|WebGLProgram/i.test(m.text()))shaderErrors.push(m.text());});
+  await nativePage.goto('http://127.0.0.1:4173/');
+  await nativePage.waitForFunction(()=>window.game?.gameState==='permission');
+  await nativePage.locator('#practice-btn').click();
+  await nativePage.waitForFunction(()=>game.gameState==='playing');
+  await nativePage.locator('#pause-btn').click();
+  const pixels=await nativePage.evaluate(()=>{
+    const g=game,r=g.renderer,gl=r.getContext(),depth=g.xrWorld.depth;
+    const count=()=>{r.render(g.scene,g.camera);const a=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,a);let n=0;for(let i=3;i<a.length;i+=4)if(a[i]>20)n++;return n;};
+    depth.disable();const before=count();
+    depth.update(g.scene,r,{seq:1,timestamp:1,projection:g.camera.projectionMatrix.toArray(),depth:{width:32,height:24,timestamp:1,mm:Array(768).fill(100)}},true);
+    const hidden=count();depth.disable();const after=count();
+    return {before,hidden,after};
+  });
+  console.log('Native occlusion synthetic WebGL alpha pixels',pixels);
+  assert.ok(pixels.before>100&&pixels.hidden<pixels.before*.2&&pixels.after>=pixels.before*.95,JSON.stringify(pixels));
+  assert.deepEqual(shaderErrors,[]);await nativeContext.close();
   assert.deepEqual(failed, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);

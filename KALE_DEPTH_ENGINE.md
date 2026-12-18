@@ -1,0 +1,3 @@
+# Native depth engine (experimental)
+Opt-in while paused. ARCore automatic depth capability gate, raw depth and confidence acquisition, matching dimensions/timestamp and source age <=100ms, close both images. iOS sceneDepth capability gate, confidence medium+, aligned display transform. Both sample a 32×24 viewport grid with mm units (0 unknown) bound to camera packet. No raw camera photos or external network transfer. Missing/malformed/stale data disables occlusion. Device coordinate alignment and performance are not yet verified.
+Official: https://developers.google.com/ar/develop/java/depth/developer-guide ; https://developer.apple.com/documentation/arkit/ardepthdata

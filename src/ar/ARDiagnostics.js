@@ -71,6 +71,7 @@ export class ARDiagnostics extends TrackingMetrics {
       ...(g.mode==='xr'?['Düzlem: '+g.xrWorld.planeStatus+' · Dünya: '+(g.xrWorld.worldReady?'izleniyor':'bekliyor')+' · Kale: '+(g.xrWorld.castleVisible?'kadrajda':'dışarıda')+' · Anchor sapması: '+n(g.xrWorld.anchorShift==null?null:g.xrWorld.anchorShift*100,1)+' cm · '+n(g.xrWorld.anchorAngle,1)+'°']:[]),
       ...(g.mode==='xr'&&g.xrWorld.physicalSize?['XR alan: '+n(g.xrWorld.physicalSize.width*100,0)+'×'+n(g.xrWorld.physicalSize.depth*100,0)+' cm']:[]),
       ...(g.xrWorld?.native&&g.xrWorld.frameAges?.length?['Native paket yaşı (p95): '+n([...g.xrWorld.frameAges].sort((a,b)=>a-b)[Math.ceil(g.xrWorld.frameAges.length*.95)-1],1)+' ms · kamera-render gecikmesi değil']:[]),
+      ...(g.xrWorld?.native?['Native derinlik: '+(g.xrWorld.depth?.active?'aktif':g.xrWorld.depthSupported?'destek var, kapalı/bekliyor':'destek yok')]:[]),
       'RAF: ' + n(this.frameMs ? 1000 / this.frameMs : null, 0) + ' FPS · ' + n(this.frameMs) + ' ms',
       'Kamera: ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '—'),
       'Referans: ' + n(this.features,0) + ' nokta',

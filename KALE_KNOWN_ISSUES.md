@@ -9,3 +9,5 @@
 Android candidate uses native camera/pose with a separate transparent WebView compositor; device alignment/latency not validated. No native depth occlusion, hand tracking or persistence. iOS prototype is built for simulator only.
 
 iOS world-map candidate requires physical same-room and wrong-room verification; Android/web do not restore world coordinates across sessions.
+
+Depth/occlusion candidate is coarse, opt-in and hardware-dependent; no physical verification. Semantic segmentation, hand tracking and Android persistent relocalization remain open.

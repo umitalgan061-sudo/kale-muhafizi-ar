@@ -1,0 +1,2 @@
+# Native occlusion prototype
+Shared Three.js material shader compares actual screen-space camera depth with virtual fragment projection; RGBA8 depth texture in mm, four-neighbor conservative check and depth margin. Opt-in, compatible built-in materials only, disabled without fresh depth and valid tracking. Coarse grid can miss thin objects, unknown cells remain visible, no claim of pixel-accurate occlusion or physical validation. Existing separate native/WebView compositing still needs device testing.

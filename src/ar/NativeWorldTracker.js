@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {fitCornerArena,poseDelta} from './XRPlacement.js';
 import {tablePoint} from './XRWorldTracker.js';
 import {validProfileGeometry} from './SpatialProfiles.js';
+import {NativeDepth,validDepth} from './NativeDepth.js';
 import {rigid,perspective,validPlane,assessNativeSurface,usableFrame} from './NativeFrame.js';
 export function validNativeFrame(p,token,seq,lastTimestamp=-1){
  return p&&p.token===token&&p.version===1&&Number.isSafeInteger(p.seq)&&p.seq>seq&&typeof p.tracking==='boolean'&&
@@ -16,14 +17,14 @@ export class NativeWorldTracker{
  constructor(game,host=globalThis.KaleNative){
   this.game=game;this.host=host;this.native=true;this.platform=host?.platform==='arkit'?'arkit':'arcore';this.label=this.platform==='arkit'?'ARKit':'ARCore';this.token=0;this.camera=new THREE.Camera();
   this.arena=new THREE.Matrix4();this.bounds={width:1.5,height:1};this.corners=[];
-  this.status='ended';this.cornerMode=true;this.busy=false;
+  this.status='ended';this.cornerMode=true;this.busy=false;this.depth=new NativeDepth();
  }
  async supported(){return typeof this.host?.start==='function';}
  async start(){
   if(this.busy||!await this.supported())return false;
   this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
-  this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
+  this.depthEnabled=false;this.depthSupported=false;this.depth.disable();this.depth.lastSeq=-1;this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
   this.markers=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0x8de9ad,size:.025,depthTest:false}));
   this.reticle=new THREE.Mesh(new THREE.RingGeometry(.017,.025,24),new THREE.MeshBasicMaterial({color:0xf0c66b,side:THREE.DoubleSide,depthTest:false}));
@@ -35,6 +36,7 @@ export class NativeWorldTracker{
   if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.packet=null;return true;}
   if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;return false;}
   this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;
+  this.depthSupported=p.depthSupported===true;if(p.depth&&!validDepth(p.depth,p.timestamp))delete p.depth;
   if(this.platform==='arkit'&&!this.placed&&p.mapState==='relocalizing'){
    this.restoringMap=true;this.corners=[];this.mark();this.requested=false;this.streak=0;
   }
@@ -46,6 +48,7 @@ export class NativeWorldTracker{
   }
   return true;
  }
+ toggleDepth(){if(!this.depthSupported||!this.busy)return false;this.depthEnabled=!this.depthEnabled;this.host.setDepth?.(this.token,this.depthEnabled);if(!this.depthEnabled)this.depth.disable();return this.depthEnabled;}
  saveProfile(){if(this.platform==='arkit'&&this.ready&&this.placed){const {width,depth}=this.physicalSize;this.host.saveProfile?.(this.token,JSON.stringify({version:1,width,depth,scale:this.scale}));}}
  manageProfiles(){if(this.platform==='arkit'&&this.busy&&!this.placed&&!this.restoringMap)this.host.manageProfiles?.(this.token);}
  requestPlacement(){if(!this.restoringMap&&this.status==='placing'&&this.streak>=3)this.requested=true;}
@@ -121,11 +124,13 @@ export class NativeWorldTracker{
    if(g.gameState==='playing'){g.inputManager.reset();g.audioManager.pauseAll();g.gameState='xr-lost';}
    g.xrStatus(this.message|| (this.worldReady?'Dünya takibi sürüyor. Kaleyi kadraja al.':this.label+' konumu doğrulanıyor…'),false);
   }
+  this.depth.update(g.scene,g.renderer,p,this.depthEnabled&&fresh&&this.worldReady);
   g.renderer.render(g.scene,this.camera);
  }
  screenPoint(x,y,w,h){return this.ready?tablePoint(this.viewProjection,this.arena,x,y,w,h,this.bounds):null;}
  release(){
   const g=this.game;
+  this.depth.disable();this.depthEnabled=false;
   for(const key of ['reticle','markers']){const mesh=this[key];if(mesh){g.scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();this[key]=null;}}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);
   g.surfaceTracker.tableBounds={width:1.5,height:1};g.physicsWorld.resizeTable();
