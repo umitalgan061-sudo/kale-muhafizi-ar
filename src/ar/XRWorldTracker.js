@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { assessPlane, poseDelta, fitCornerArena } from './XRPlacement.js';
 import { resetTransform } from './SpatialState.js';
+import { rigid, perspective, MAX_FRAME_AGE } from './NativeFrame.js';
 
 // Simulation units remain unchanged; the selected arena is 0.75 x 0.50 m.
 // A hit test verifies a horizontal surface, not the identity or full extent
 // of a real table. Never relocate a placed arena using subsequent hit tests.
 export const XR_SCALE=.5;
 export function horizontalPose(matrix) {
- if(!matrix||matrix.length!==16||!Array.from(matrix).every(Number.isFinite))return false;
+ if(!matrix||!rigid(Array.from(matrix)))return false;
  return matrix[5]>.94 && Math.abs(matrix[4])<.35 && Math.abs(matrix[6])<.35;
 }
 export function tablePoint(viewProjection,arena,x,y,width,height,bounds={width:1.5,height:1}){
@@ -29,7 +30,7 @@ export class XRWorldTracker {
   this.game=game;this.xr=xr;this.epoch=0;this.ready=false;
   this.session=null;this.pending=false;this.closing=false;
   this.arena=new THREE.Matrix4();this.lastCandidate=null;
-  this.status='unsupported';this.streak=0;this.goodFrames=0;
+  this.status='unsupported';this.streak=0;this.resetSpatialEvidence();
   this.planeStatus='unknown';this.anchorShift=null;this.anchorAngle=null;
   this.cornerMode=false;this.corners=[];this.scale=XR_SCALE;this.bounds={width:1.5,height:1};this.worldReady=false;this.castleVisible=false;
  }
@@ -40,7 +41,7 @@ export class XRWorldTracker {
  async start(root,{corners=false}={}){
   if(this.busy||!this.xr)return false;
   const g=this.game,token=++this.epoch;
-  this.pending=true;this.status='requesting';this.cornerMode=corners;this.corners=[];this.cornerError='';this.resetCount=0;
+  this.resetSpatialEvidence();this.pending=true;this.status='requesting';this.cornerMode=corners;this.corners=[];this.cornerError='';this.resetCount=0;
   let session;
   try{
    // DOM overlay is required because the existing HUD, upgrades and touch
@@ -56,7 +57,7 @@ export class XRWorldTracker {
    this.hitSource=await session.requestHitTestSource({space:this.viewer});
    if(token!==this.epoch)throw Error('XR cancelled');
    this.reference.addEventListener('reset',this.onReset=e=>this.handleReferenceReset(e));
-   session.addEventListener('visibilitychange',this.onVisibility=()=>{if(session.visibilityState!=='visible')this.goodFrames=0;});
+   session.addEventListener('visibilitychange',this.onVisibility=()=>{if(session.visibilityState!=='visible')this.suspendEvidence();});
    this.cameraSnapshot=g.camera.clone();
    g.renderer.xr.enabled=true;
    g.renderer.xr.setReferenceSpaceType('local');
@@ -87,8 +88,27 @@ export class XRWorldTracker {
    return false;
   }finally{this.pending=false;}
  }
+ resetSpatialEvidence(){
+  this.ready=this.worldReady=this.castleVisible=false;this.goodFrames=0;
+  this.evidencePose=this.previousEvidencePose=null;this.evidenceSince=this.evidenceTime=null;
+ }
+ suspendEvidence(){
+  this.resetSpatialEvidence();this.streak=0;this.placeRequested=false;this.lastCandidate=null;
+  if(this.reticle)this.reticle.visible=false;
+ }
+ observePose(pose,time){
+  if(!pose||!Number.isFinite(time)){this.resetSpatialEvidence();return false;}
+  if(this.evidenceTime!==null&&time<=this.evidenceTime){this.resetSpatialEvidence();return false;}
+  const step=this.previousEvidencePose?poseDelta(this.previousEvidencePose,pose):null;
+  const window=this.evidencePose?poseDelta(this.evidencePose,pose):null;
+  if(!step||!window||time-this.evidenceTime>MAX_FRAME_AGE||step.shift>.02||step.angle>2||window.shift>.02||window.angle>2){
+   this.goodFrames=1;this.evidenceSince=time;this.evidencePose=pose.clone();
+  }else this.goodFrames=Math.min(5,this.goodFrames+1);
+  this.evidenceTime=time;this.previousEvidencePose=pose.clone();
+  return this.goodFrames>=5&&time-this.evidenceSince>=120;
+ }
  handleReferenceReset(event){
-  this.ready=this.worldReady=false;this.goodFrames=0;this.streak=0;
+  this.suspendEvidence();
   this.placeRequested=false;this.lastCandidate=null;this.reticle&&(this.reticle.visible=false);
   if(this.invalidated)return false;
   const change=resetTransform(event?.transform?.matrix);
@@ -135,6 +155,7 @@ export class XRWorldTracker {
    if(!rect){this.cornerError='Dört köşe geçerli bir dikdörtgen oluşturmuyor. Son köşeyi yeniden seç.';return;}
    const measured=assessPlane(frame,this.reference,rect.pose,rect.width/2,rect.depth/2);
    this.planeStatus=measured==='fits'?'fits':measured==='too-small'?'observed-incomplete':'corners-only';
+   if(measured==='too-small'){this.cornerError='Algılanan düzlem seçilen alanı kapsamıyor. Son köşeyi yeniden seç.';return;}
    this.corners=next;this.place(result,matrix,rect);return;
   }
   this.corners=next;this.cornerError='';this.updateScanMarkers();
@@ -155,18 +176,19 @@ export class XRWorldTracker {
   if(typeof result.createAnchor==='function'){
    try{Promise.resolve(result.createAnchor()).then(anchor=>{
     if(token!==this.epoch||!this.session){anchor.delete();return;}
-    this.anchor=anchor;this.status='anchor';
+    this.anchor=anchor;this.status='anchor';this.resetSpatialEvidence();
    }).catch(()=>{});}catch{}
   }
-  this.goodFrames=0;
+  this.resetSpatialEvidence();
  }
  frame(time,frame){
   const g=this.game;
   if(!this.session||!frame||frame.session!==this.session)return;
   let viewer=null;
   try{viewer=frame.getViewerPose(this.reference);}catch{}
-  const visible=this.session.visibilityState==='visible';
-  const view=visible&&!viewer?.emulatedPosition?viewer?.views?.[0]:null;
+  const visible=this.session.visibilityState==='visible'&&!globalThis.document?.hidden;
+  const candidate=visible&&!viewer?.emulatedPosition?viewer?.views?.[0]:null;
+  const view=candidate&&rigid(Array.from(candidate.transform?.inverse?.matrix??[]))&&perspective(Array.from(candidate.projectionMatrix??[]))?candidate:null;
   this.viewProjection=view?new THREE.Matrix4().fromArray(view.projectionMatrix)
    .multiply(new THREE.Matrix4().fromArray(view.transform.inverse.matrix)):null;
   if(!this.placed){
@@ -208,8 +230,9 @@ export class XRWorldTracker {
    const clip=new THREE.Vector3(0,.14,0).applyMatrix4(this.arena).applyMatrix4(this.viewProjection);
    this.castleVisible=[clip.x,clip.y,clip.z].every(Number.isFinite)&&Math.abs(clip.x)<1.05&&Math.abs(clip.y)<1.05&&clip.z>-1&&clip.z<1;
   }
-  this.goodFrames=good?Math.min(2,this.goodFrames+1):0;
-  this.worldReady=this.goodFrames>=2;this.ready=this.worldReady&&this.castleVisible;
+  const visibleCastle=this.castleVisible;
+  this.worldReady=this.observePose(good?this.pose:null,time);
+  this.castleVisible=this.worldReady&&visibleCastle;this.ready=this.worldReady&&this.castleVisible;
   g.scene.visible=this.worldReady;
   if(this.worldReady){
    this.arena.decompose(g.scene.position,g.scene.quaternion,g.scene.scale);
@@ -246,7 +269,7 @@ export class XRWorldTracker {
   if(this.cameraSnapshot){g.camera.copy(this.cameraSnapshot);g.camera.updateMatrixWorld(true);this.cameraSnapshot=null;}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);g.scene.updateMatrixWorld(true);
   this.ready=this.placed=this.started=this.invalidated=this.placeRequested=false;
-  this.streak=this.goodFrames=0;this.lastCandidate=this.pose=this.initialPose=this.viewProjection=null;this.status='ended';
+  this.resetSpatialEvidence();this.streak=0;this.lastCandidate=this.pose=this.initialPose=this.viewProjection=null;this.status='ended';
   this.planeStatus='unknown';this.anchorShift=this.anchorAngle=null;this.anchorJump=false;this.anchorOffset=null;
   this.worldReady=this.castleVisible=false;this.corners=[];this.cornerError='';this.scale=XR_SCALE;this.bounds={width:1.5,height:1};this.physicalSize=null;
  }
