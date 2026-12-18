@@ -195,7 +195,10 @@ export class KaleMuhafiziAR {
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) this.pause();
+        if (document.hidden) {
+          this.xrWorld?.suspendEvidence?.();
+          this.pause();
+        }
       },
       { signal },
     );

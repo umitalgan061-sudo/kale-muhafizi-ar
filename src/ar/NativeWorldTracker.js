@@ -3,7 +3,7 @@ import {fitCornerArena,poseDelta} from './XRPlacement.js';
 import {tablePoint} from './XRWorldTracker.js';
 import {validProfileGeometry} from './SpatialProfiles.js';
 import {NativeDepth,validDepth} from './NativeDepth.js';
-import {rigid,perspective,validPlane,assessNativeSurface,usableFrame} from './NativeFrame.js';
+import {rigid,perspective,validPlane,assessNativeSurface,usableFrame,MAX_FRAME_AGE} from './NativeFrame.js';
 export function validNativeFrame(p,token,seq,lastTimestamp=-1){
  return p&&p.token===token&&p.version===1&&Number.isSafeInteger(p.seq)&&p.seq>seq&&typeof p.tracking==='boolean'&&
  Number.isFinite(p.timestamp)&&p.timestamp>lastTimestamp&&Array.isArray(p.viewport)&&p.viewport.length===2&&p.viewport.every(v=>Number.isFinite(v)&&v>0&&v<=16384)&&
@@ -22,7 +22,7 @@ export class NativeWorldTracker{
  async supported(){return typeof this.host?.start==='function';}
  async start(){
   if(this.busy||!await this.supported())return false;
-  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.goodFrames=0;this.streak=0;this.renderedSeq=-1;this.anchorStableSince=null;this.previousAnchorPose=null;
+  this.busy=true;this.token++;this.seq=-1;this.lastTimestamp=-1;this.packet=null;this.planes=[];this.frameAges=[];this.received=-Infinity;this.streak=0;this.renderedSeq=-1;this.resetAnchorEvidence();
   this.ready=this.worldReady=this.castleVisible=this.placed=this.started=this.invalidated=false;
   this.depthEnabled=false;this.depthSupported=false;this.depth.disable();this.depth.lastSeq=-1;this.restoringMap=false;this.cornerMode=true;this.corners=[];this.status='placing';this.planeStatus='unknown';this.message='';
   const g=this.game;g.gameState='xr-placing';g.scene.visible=true;g.sizeCanvas();
@@ -31,10 +31,23 @@ export class NativeWorldTracker{
   this.reticle.rotation.x=-Math.PI/2;this.reticle.visible=false;g.scene.add(this.markers,this.reticle);
   try{this.host.start(this.token);return true;}catch{this.release();return false;}
  }
+ // A reset invalidates evidence and interaction immediately; only new frames may recover it.
+ resetAnchorEvidence(){
+  this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;
+  this.anchorWindowPose=null;this.anchorEvidenceTime=null;
+  this.worldReady=this.castleVisible=this.ready=false;
+ }
+ suspendEvidence(){
+  this.packet=null;this.received=-Infinity;this.resetAnchorEvidence();
+  this.streak=0;this.previousHit=null;this.requested=false;this.depth.disable();
+ }
  receive(p,now=performance.now()){
   if(!this.busy||p?.token!==this.token)return false;
-  if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.packet=null;return true;}
-  if(!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.packet=null;this.goodFrames=0;return false;}
+  if(p.error){this.message=String(p.error).slice(0,180);this.invalidated=true;this.suspendEvidence();return true;}
+  if(globalThis.document?.hidden){this.suspendEvidence();return false;}
+  if(!Number.isFinite(now)||now<this.received||!validNativeFrame(p,this.token,this.seq,this.lastTimestamp??-1)){this.suspendEvidence();return false;}
+  // Sensor and receipt clocks have distinct origins. Compare only intervals within each clock.
+  if(now-this.received>MAX_FRAME_AGE||p.timestamp-this.lastTimestamp>MAX_FRAME_AGE||!p.tracking||(this.placed&&!p.anchor))this.resetAnchorEvidence();
   this.packet=p;this.seq=p.seq;this.lastTimestamp=p.timestamp;this.received=now;if(p.planes)this.planes=p.planes;
   this.depthSupported=p.depthSupported===true;if(p.depth&&!validDepth(p.depth,p.timestamp))delete p.depth;
   if(this.platform==='arkit'&&!this.placed&&p.mapState==='relocalizing'){
@@ -44,7 +57,7 @@ export class NativeWorldTracker{
    const {width,depth,scale}=p.profile;
    this.initialPose=new THREE.Matrix4().fromArray(p.anchor);this.physicalSize={width,depth};this.scale=scale;
    this.bounds={width:width/scale,height:depth/scale};this.game.surfaceTracker.tableBounds={...this.bounds};this.game.physicsWorld.resizeTable();
-   this.placed=true;this.restoringMap=false;this.status='anchor-pending';this.goodFrames=0;this.mark();this.reticle.visible=false;
+   this.placed=true;this.restoringMap=false;this.status='anchor-pending';this.resetAnchorEvidence();this.mark();this.reticle.visible=false;
   }
   return true;
  }
@@ -70,7 +83,7 @@ export class NativeWorldTracker{
   }
   const evidence=assessNativeSurface(this.planes,rect.pose,rect.width,rect.depth);
   if(evidence==='observed-incomplete'){this.message='Algılanan düzlem seçilen alanı kapsamıyor. Yüzeyi daha fazla tara.';if(this.cornerMode)this.corners.pop();this.mark();return;}
-  this.placed=true;this.status='anchor-pending';this.planeStatus=evidence==='fits'?'fits':'corners-only';this.physicalSize={width:rect.width,depth:rect.depth};
+  this.placed=true;this.resetAnchorEvidence();this.status='anchor-pending';this.planeStatus=evidence==='fits'?'fits':'corners-only';this.physicalSize={width:rect.width,depth:rect.depth};
   this.bounds=rect.bounds;this.scale=rect.scale;this.initialPose=rect.pose.clone();this.reticle.visible=false;this.mark();
   this.game.surfaceTracker.tableBounds={...rect.bounds};this.game.physicsWorld.resizeTable();
   const pos=new THREE.Vector3().setFromMatrixPosition(rect.pose),q=new THREE.Quaternion().setFromRotationMatrix(rect.pose);
@@ -108,13 +121,15 @@ export class NativeWorldTracker{
   if(pose){
    if(newFrame){
     const step=this.previousAnchorPose?poseDelta(this.previousAnchorPose,pose):null;
-    if(!step||step.shift>.02||step.angle>2){this.goodFrames=1;this.anchorStableSince=t;}
+    const windowDelta=this.anchorWindowPose?poseDelta(this.anchorWindowPose,pose):null;
+    if(this.received-this.anchorEvidenceTime>MAX_FRAME_AGE||!step||!windowDelta||step.shift>.02||step.angle>2||windowDelta.shift>.02||windowDelta.angle>2){this.goodFrames=1;this.anchorStableSince=this.received;this.anchorWindowPose=pose.clone();}
     else this.goodFrames=Math.min(5,this.goodFrames+1);
+    this.anchorEvidenceTime=this.received;
     this.previousAnchorPose=pose.clone();
    }
    this.status='anchor';this.arena.copy(pose).scale(new THREE.Vector3(this.scale,this.scale,this.scale));
-  }else{this.goodFrames=0;this.anchorStableSince=null;this.previousAnchorPose=null;}
-  this.worldReady=this.goodFrames>=5&&this.anchorStableSince!==null&&t-this.anchorStableSince>=120;
+  }else{this.resetAnchorEvidence();}
+  this.worldReady=!!pose&&this.goodFrames>=5&&this.anchorStableSince!==null&&this.anchorEvidenceTime-this.anchorStableSince>=120;
   if(pose&&p.planes)this.planeStatus=assessNativeSurface(p.planes,pose,this.physicalSize.width,this.physicalSize.depth);
   this.castleVisible=false;
   if(this.worldReady){
@@ -141,7 +156,7 @@ export class NativeWorldTracker{
   for(const key of ['reticle','markers']){const mesh=this[key];if(mesh){g.scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();this[key]=null;}}
   g.scene.visible=true;g.scene.position.set(0,0,0);g.scene.quaternion.identity();g.scene.scale.setScalar(1);
   g.surfaceTracker.tableBounds={width:1.5,height:1};g.physicsWorld.resizeTable();
-  this.busy=this.ready=this.worldReady=this.placed=false;this.status='ended';this.packet=null;this.physicalSize=null;this.restoringMap=false;this.requested=false;this.previousHit=null;this.renderedSeq=-1;
+  this.resetAnchorEvidence();this.busy=this.placed=false;this.status='ended';this.packet=null;this.physicalSize=null;this.restoringMap=false;this.requested=false;this.previousHit=null;this.renderedSeq=-1;
  }
  async stop(){if(!this.busy)return;const token=this.token;this.release();try{this.host.stop(token);}catch{}}
 }
