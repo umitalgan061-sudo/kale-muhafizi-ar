@@ -54,15 +54,30 @@ test('mock immersive session: starts once, places, freezes on lost pose, resumes
    getHitTestResults:()=>[{getPose:()=>({transform:{matrix}}),createAnchor:async()=>anchor}],
    getPose:()=>tracking?{transform:{matrix}}:null};
   loop(0,frame);loop(16,frame);loop(32,frame);t.requestPlacement();
-  loop(48,frame);await Promise.resolve();loop(64,frame);loop(80,frame);
+  loop(48,frame);await Promise.resolve();for(const time of [64,94,124,154,184])loop(time,frame);
   assert.equal(t.status,'anchor');assert.equal(t.ready,true);assert.equal(g.gameState,'playing');assert.ok(simulated>0);
-  const beforeAway=simulated;cam.lookAt(0,1,3);cam.updateMatrixWorld(true);loop(84,frame);
+  const beforeAway=simulated;cam.lookAt(0,1,3);cam.updateMatrixWorld(true);loop(200,frame);
   assert.equal(t.worldReady,true);assert.equal(t.ready,false);assert.equal(g.scene.visible,true);assert.equal(simulated,beforeAway);
-  cam.lookAt(0,0,0);cam.updateMatrixWorld(true);loop(88,frame);assert.equal(g.gameState,'playing');
-  const before=simulated;tracking=false;loop(96,frame);assert.equal(g.gameState,'xr-lost');assert.equal(simulated,before);assert.equal(g.scene.visible,false);
-  tracking=true;loop(112,frame);loop(128,frame);assert.equal(g.gameState,'playing');assert.ok(simulated>before);
-  ref.dispatchEvent(new Event('reset'));loop(144,frame);assert.equal(t.ready,false);
+  cam.lookAt(0,0,0);cam.updateMatrixWorld(true);loop(216,frame);assert.equal(g.gameState,'playing');
+  const before=simulated;tracking=false;loop(232,frame);assert.equal(g.gameState,'xr-lost');assert.equal(simulated,before);assert.equal(g.scene.visible,false);
+  tracking=true;for(const time of [248,278,308,338,368])loop(time,frame);assert.equal(g.gameState,'playing');assert.ok(simulated>before);
+  ref.dispatchEvent(new Event('reset'));loop(384,frame);assert.equal(t.ready,false);
   await t.stop();assert.equal(ended,1);assert.equal(deleted,1);assert.equal(canceled,1);assert.equal(loop,null);
   assert.equal(t.busy,false);assert.equal(g.scene.scale.x,1);assert.equal(g.renderer.xr.enabled,false);assert.ok(rendered>0);
  }finally{if(oldCancel===undefined)delete globalThis.cancelAnimationFrame;else globalThis.cancelAnimationFrame=oldCancel;}
+});
+
+test('WebXR pose evidence rejects duplicate timestamps, drift, gaps and backgrounding',()=>{
+ const t=new XRWorldTracker({},null),pose=new THREE.Matrix4();
+ for(const time of [0,20,40,60,80])assert.equal(t.observePose(pose,time),false);
+ assert.equal(t.observePose(pose,120),true);
+ assert.equal(t.observePose(pose,120),false);assert.equal(t.goodFrames,0);
+ for(let i=0;i<5;i++)assert.equal(t.observePose(new THREE.Matrix4().makeTranslation(i*.006,0,0),150+i*30),false);
+ assert.equal(t.goodFrames,1);
+ assert.equal(t.observePose(pose,500),false);
+ t.suspendEvidence();assert.equal(t.goodFrames,0);assert.equal(t.ready,false);
+});
+test('WebXR rejects malformed non-rigid surface transforms',()=>{
+ assert.equal(horizontalPose(new THREE.Matrix4().makeScale(2,1,1).elements),false);
+ assert.equal(horizontalPose(new THREE.Matrix4().makeScale(-1,1,1).elements),false);
 });
