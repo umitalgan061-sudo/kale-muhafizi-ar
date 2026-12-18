@@ -29,6 +29,8 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
     private var config: ARWorldTrackingConfiguration?
     private var pendingProfile: Profile?; private var restoreFrames = 0; private var restoreStart: TimeInterval = 0; private var restoreVerified = false
     private var profilesBusy = false
+    private var depthEnabled = false
+    private var depthSupported: Bool { ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) }
     private struct Geometry: Codable {
         let version: Int; let width: Double; let depth: Double; let scale: Double
         var valid: Bool { version == 1 && width.isFinite && depth.isFinite && scale.isFinite && width >= 0.28 && width <= 3.1 && depth >= 0.25 && depth <= 3.1 && width/depth >= 0.55 && width/depth <= 3 && width*depth <= 6 && abs(scale-sqrt(width*depth/1.5)) < 0.001 }
@@ -52,7 +54,8 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
           stop:t=>window.webkit.messageHandlers.kale.postMessage({action:'stop',token:t}),
           anchor:(t,p)=>window.webkit.messageHandlers.kale.postMessage({action:'anchor',token:t,pose:p}),
           saveProfile:(t,p)=>window.webkit.messageHandlers.kale.postMessage({action:'saveProfile',token:t,geometry:p}),
-          manageProfiles:t=>window.webkit.messageHandlers.kale.postMessage({action:'manageProfiles',token:t})};
+          manageProfiles:t=>window.webkit.messageHandlers.kale.postMessage({action:'manageProfiles',token:t}),
+          setDepth:(t,on)=>window.webkit.messageHandlers.kale.postMessage({action:'setDepth',token:t,enabled:on})};
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: view.bounds, configuration: c)
         web.autoresizingMask = [.flexibleWidth,.flexibleHeight]
@@ -85,7 +88,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         switch action {
         case "start":
             guard !active else { return }
-            token = id; seq = 0; lastSent = 0; lastPlaneSent = 0; anchorID = nil; pendingProfile = nil; restoreFrames = 0
+            token = id; seq = 0; lastSent = 0; lastPlaneSent = 0; anchorID = nil; pendingProfile = nil; restoreFrames = 0; depthEnabled = false
             guard ARWorldTrackingConfiguration.isSupported else { fail("Bu cihaz ARKit dünya takibini desteklemiyor."); return }
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
@@ -93,6 +96,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
                     guard granted else { self.fail("Kamera izni verilmedi."); return }
                     let c = ARWorldTrackingConfiguration()
                     c.planeDetection = [.horizontal]; c.worldAlignment = .gravity
+                    if self.depthSupported { c.frameSemantics.insert(.sceneDepth) }
                     self.config = c; self.active = true
                     self.ar.session.run(c, options: [.resetTracking,.removeExistingAnchors])
                 }
@@ -100,6 +104,8 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         case "stop":
             guard id == token else { return }
             active = false; token = -1; anchorID = nil; config = nil; pendingProfile = nil; restoreFrames = 0; ar.session.pause()
+        case "setDepth":
+            guard id == token, active else { return }; depthEnabled = (p["enabled"] as? Bool == true) && depthSupported
         case "saveProfile":
             guard id == token, active, let raw = p["geometry"] as? String, raw.utf8.count < 300,
                   let data = raw.data(using:.utf8), let geometry = try? JSONDecoder().decode(Geometry.self,from:data), geometry.valid else { return }
@@ -213,6 +219,7 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
             guard let map = try NSKeyedUnarchiver.unarchivedObject(ofClass:ARWorldMap.self,from:p.map),
                   map.anchors.contains(where:{$0.identifier == p.anchor && $0.name=="kale-arena"}) else { throw CocoaError(.fileReadCorruptFile) }
             let c = ARWorldTrackingConfiguration(); c.planeDetection = [.horizontal]; c.worldAlignment = .gravity; c.initialWorldMap = map
+            if depthSupported { c.frameSemantics.insert(.sceneDepth) }
             pendingProfile=p; restoreFrames=0; restoreVerified=false; restoreStart=ProcessInfo.processInfo.systemUptime; anchorID=p.anchor; config=c
             ar.session.run(c,options:[.resetTracking,.removeExistingAnchors])
         } catch { notice("Kayıt bozuk veya uyumsuz. Yeni bir masa tara.") }
@@ -237,14 +244,43 @@ final class GameController: UIViewController, ARSessionDelegate, WKScriptMessage
         for i in 0..<4 { r[i][2] = 2*p[i][2]-p[i][3] }
         return r
     }
+    private func sampleDepth(_ frame: ARFrame, orientation: UIInterfaceOrientation) -> [String:Any]? {
+        guard depthEnabled, let data = frame.sceneDepth, let confidence = data.confidenceMap else { return nil }
+        let depth = data.depthMap
+        guard CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32,
+              CVPixelBufferGetPixelFormatType(confidence) == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(depth,.readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(depth,.readOnly) }
+        guard CVPixelBufferLockBaseAddress(confidence,.readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(confidence,.readOnly) }
+        let dw=CVPixelBufferGetWidth(depth), dh=CVPixelBufferGetHeight(depth)
+        guard dw == CVPixelBufferGetWidth(confidence),dh == CVPixelBufferGetHeight(confidence),
+              let db=CVPixelBufferGetBaseAddress(depth),let cb=CVPixelBufferGetBaseAddress(confidence) else { return nil }
+        let ds=CVPixelBufferGetBytesPerRow(depth),cs=CVPixelBufferGetBytesPerRow(confidence)
+        let inverse=frame.displayTransform(for:orientation,viewportSize:ar.bounds.size).inverted()
+        let w=32,h=24;var mm=[Int]();mm.reserveCapacity(w*h)
+        for y in 0..<h { for x in 0..<w {
+            let p=CGPoint(x:(CGFloat(x)+0.5)/CGFloat(w),y:(CGFloat(y)+0.5)/CGFloat(h)).applying(inverse)
+            var value=0
+            if p.x>=0,p.x<1,p.y>=0,p.y<1 {
+                let ix=Int(p.x*CGFloat(dw)),iy=Int(p.y*CGFloat(dh))
+                let conf=cb.load(fromByteOffset:iy*cs+ix,as:UInt8.self)
+                let z=db.load(fromByteOffset:iy*ds+ix*4,as:Float.self)
+                if conf>=1,z.isFinite,z>=0.1,z<=12 { value=Int((z*1000).rounded()) }
+            }
+            mm.append(value)
+        }}
+        return ["width":w,"height":h,"timestamp":frame.timestamp*1000,"mm":mm]
+    }
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard active, UIApplication.shared.applicationState == .active, !delivering, frame.timestamp-lastSent >= 0.033 else { return }
         lastSent = frame.timestamp; seq += 1
-        var p: [String:Any] = ["token":token,"seq":seq,"tracking":false,"version":1,"timestamp":frame.timestamp*1000,"viewport":[ar.bounds.width,ar.bounds.height]]
+        var p: [String:Any] = ["token":token,"seq":seq,"tracking":false,"version":1,"timestamp":frame.timestamp*1000,"viewport":[ar.bounds.width,ar.bounds.height],"depthSupported":depthSupported]
         if case .normal = frame.camera.trackingState, let orientation = view.window?.windowScene?.interfaceOrientation, orientation != .unknown, ar.bounds.width > 0, ar.bounds.height > 0 {
             p["tracking"] = true
             p["view"] = array(frame.camera.viewMatrix(for: orientation))
             p["projection"] = array(webProjection(frame.camera.projectionMatrix(for: orientation, viewportSize: ar.bounds.size, zNear: 0.01, zFar: 30), near: 0.01))
+            if let depth=sampleDepth(frame,orientation:orientation) { p["depth"]=depth }
             if frame.timestamp-lastPlaneSent >= 0.3 {
                 let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter {$0.alignment == .horizontal}.prefix(16)
                 p["planes"] = planes.compactMap { plane -> [String:Any]? in

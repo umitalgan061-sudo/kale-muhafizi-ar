@@ -116,6 +116,7 @@ export class KaleMuhafiziAR {
     bind('xr-exit',()=>this.returnToMenu());
     bind('xr-profiles',()=>this.xrWorld.manageProfiles?.());
     bind('xr-save-profile',()=>this.xrWorld.saveProfile?.());
+    bind('xr-depth-toggle',()=>{const on=this.xrWorld.toggleDepth?.();el('xr-depth-toggle').textContent='Deneysel derinlik '+(on?'açık':'kapalı');el('xr-depth-toggle').setAttribute('aria-pressed',String(!!on));});
     bind('practice-btn', () => this.practice());
     bind('guide-btn', () => el('guide').showModal());
     for (const id of ['diagnostic-menu', 'diagnostic-pause'])
@@ -509,6 +510,9 @@ export class KaleMuhafiziAR {
     this.inputManager.reset();
     this.handTracker.stopTracking();
     this.audioManager.pauseAll();
+    el('xr-depth-toggle').hidden=!(this.mode==='xr'&&this.xrWorld.native&&this.xrWorld.depthSupported);
+    el('xr-depth-toggle').textContent='Deneysel derinlik '+(this.xrWorld.depthEnabled?'açık':'kapalı');
+    el('xr-depth-toggle').setAttribute('aria-pressed',String(!!this.xrWorld.depthEnabled));
     el('xr-save-profile').hidden=!(this.mode==='xr'&&this.xrWorld.platform==='arkit'&&this.xrWorld.ready);
     for (const id of ['recalibrate-btn', 'pause-practice', 'overview-toggle', 'board-toggle'])
       el(id).hidden = this.mode !== 'camera';

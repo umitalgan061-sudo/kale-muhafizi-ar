@@ -8,6 +8,7 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.net.Uri;
+import android.media.Image;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import androidx.webkit.WebViewAssetLoader;
@@ -27,6 +28,7 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
  private Session session;
  private Anchor anchor;
  private boolean running,requested,installAsked,foreground;
+ private volatile boolean depthEnabled=false; private boolean depthSupported=false;
  private volatile int token=-1;
  private long seq=0,lastDelivery=0,lastTimestamp=0,lastPlaneDelivery=0;
  private int texture,program,width=1,height=1;
@@ -56,7 +58,8 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
  }
  private boolean local(Uri u){return "https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())&&u.getPath()!=null&&u.getPath().startsWith("/assets/");}
  private class Bridge {
-  @JavascriptInterface public void start(int id){runOnUiThread(()->{if(requested||session!=null)return;token=id;requested=true;installAsked=false;seq=0;lastDelivery=0;lastTimestamp=0;lastPlaneDelivery=0;openSession();});}
+  @JavascriptInterface public void start(int id){runOnUiThread(()->{if(requested||session!=null)return;token=id;requested=true;installAsked=false;seq=0;lastDelivery=0;lastTimestamp=0;lastPlaneDelivery=0;depthEnabled=false;openSession();});}
+  @JavascriptInterface public void setDepth(int id,boolean enabled){if(id==token)depthEnabled=enabled;}
   @JavascriptInterface public void stop(int id){runOnUiThread(()->{if(token==id)closeSession();});}
   @JavascriptInterface public void anchor(int id,String json){
    if(id!=token||json==null||json.length()>300)return;
@@ -73,7 +76,7 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
   try{
    if(ArCoreApk.getInstance().requestInstall(this,!installAsked)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installAsked=true;return;}
    if(session==null){
-    session=new Session(this);Config cfg=new Config(session);cfg.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);session.configure(cfg);
+    session=new Session(this);Config cfg=new Config(session);cfg.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);depthSupported=session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depthSupported)cfg.setDepthMode(Config.DepthMode.AUTOMATIC);session.configure(cfg);
    }
    session.resume();synchronized(lock){running=true;}gl.onResume();
   }catch(Exception e){error(token,"ARCore açılamadı: "+e.getClass().getSimpleName());closeSession();}
@@ -110,6 +113,22 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
   GLES20.glVertexAttribPointer(a,2,GLES20.GL_FLOAT,false,0,vertices);GLES20.glVertexAttribPointer(b,2,GLES20.GL_FLOAT,false,0,uv);
   GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(a);GLES20.glDisableVertexAttribArray(b);
  }
+ private JSONObject sampleDepth(Frame frame,double stamp){
+  if(!depthEnabled||!depthSupported)return null;
+  try(Image d=frame.acquireRawDepthImage16Bits();Image c=frame.acquireRawDepthConfidenceImage()){
+   if(d.getWidth()!=c.getWidth()||d.getHeight()!=c.getHeight()||d.getTimestamp()!=c.getTimestamp()||Math.abs(frame.getTimestamp()-d.getTimestamp())>100000000L)return null;
+   final int w=32,h=24;float[] in=new float[w*h*2],out=new float[in.length];for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=(y*w+x)*2;in[i]=(x+.5f)/w;in[i+1]=(y+.5f)/h;}
+   FloatBuffer source=buffer(in),target=buffer(out);frame.transformCoordinates2d(Coordinates2d.VIEW_NORMALIZED,source,Coordinates2d.TEXTURE_NORMALIZED,target);
+   Image.Plane dp=d.getPlanes()[0],cp=c.getPlanes()[0];ByteBuffer db=dp.getBuffer().order(ByteOrder.LITTLE_ENDIAN),cb=cp.getBuffer();
+   JSONArray mm=new JSONArray();
+   for(int i=0;i<w*h;i++){float u=target.get(i*2),v=target.get(i*2+1);int value=0;
+    if(u>=0&&u<1&&v>=0&&v<1){int x=(int)(u*d.getWidth()),y=(int)(v*d.getHeight());int di=y*dp.getRowStride()+x*dp.getPixelStride(),ci=y*cp.getRowStride()+x*cp.getPixelStride();
+     if(di+1<db.limit()&&ci<cb.limit()&&(cb.get(ci)&255)>=128){int z=db.getShort(di)&65535;if(z>=100&&z<=12000)value=z;}
+    }mm.put(value);
+   }
+   return new JSONObject().put("width",w).put("height",h).put("timestamp",stamp).put("mm",mm);
+  }catch(Exception unavailable){return null;}
+ }
  private static JSONArray arr(float[] a)throws JSONException{JSONArray j=new JSONArray();for(float x:a)j.put((double)x);return j;}
  @Override public void onDrawFrame(GL10 unused){
   GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
@@ -119,10 +138,10 @@ public final class MainActivity extends Activity implements GLSurfaceView.Render
     session.setCameraTextureName(texture);session.setDisplayGeometry(getWindowManager().getDefaultDisplay().getRotation(),width,height);
     Frame f=session.update();if(f.getTimestamp()!=0)drawCamera(f);
     long now=android.os.SystemClock.uptimeMillis();if(f.getTimestamp()<=lastTimestamp||now-lastDelivery<33||!delivering.compareAndSet(false,true))return;lastDelivery=now;lastTimestamp=f.getTimestamp();
-    JSONObject p=new JSONObject();int id=token;p.put("token",id);p.put("seq",++seq);p.put("version",1);p.put("timestamp",f.getTimestamp()/1000000.0);p.put("viewport",new JSONArray().put(width).put(height));
+    JSONObject p=new JSONObject();int id=token;p.put("token",id);p.put("seq",++seq);p.put("version",1);p.put("timestamp",f.getTimestamp()/1000000.0);p.put("viewport",new JSONArray().put(width).put(height));p.put("depthSupported",depthSupported);
     Camera cam=f.getCamera();boolean tracked=cam.getTrackingState()==TrackingState.TRACKING;p.put("tracking",tracked);
     if(tracked){
-     float[] view=new float[16],proj=new float[16];cam.getViewMatrix(view,0);cam.getProjectionMatrix(proj,0,.01f,30f);p.put("view",arr(view));p.put("projection",arr(proj));
+     float[] view=new float[16],proj=new float[16];cam.getViewMatrix(view,0);cam.getProjectionMatrix(proj,0,.01f,30f);p.put("view",arr(view));p.put("projection",arr(proj));JSONObject depth=sampleDepth(f,f.getTimestamp()/1000000.0);if(depth!=null)p.put("depth",depth);
      if(now-lastPlaneDelivery>=300){JSONArray planes=new JSONArray();for(Plane plane:session.getAllTrackables(Plane.class)){
       if(planes.length()>=16)break;if(plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||plane.getTrackingState()!=TrackingState.TRACKING||plane.getSubsumedBy()!=null)continue;
       FloatBuffer polygon=plane.getPolygon();int n=polygon.remaining()/2;if(n<3||n>128)continue;JSONArray poly=new JSONArray();while(polygon.remaining()>=2)poly.put(new JSONArray().put((double)polygon.get()).put((double)polygon.get()));
