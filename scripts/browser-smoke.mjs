@@ -94,9 +94,9 @@ try {
   assert.equal(await page.locator('#wave-preparation').isVisible(), true);
   assert.equal(await page.evaluate(() => game.enemyManager.spawned), 0);
   await page.locator('#pause-btn').click();
-  const frozen = await page.evaluate(() => game.gameEngine.preparation.remaining);
+  const frozenPreparation = await page.evaluate(() => game.gameEngine.preparation.remaining);
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => game.gameEngine.preparation.remaining), frozen);
+  assert.equal(await page.evaluate(() => game.gameEngine.preparation.remaining), frozenPreparation);
   await page.locator('#resume-btn').click();
   await page.locator('#wave-ready').click();
   await page.waitForFunction(
